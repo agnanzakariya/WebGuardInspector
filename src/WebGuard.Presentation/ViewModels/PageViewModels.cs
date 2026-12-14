@@ -1049,6 +1049,9 @@ public sealed class SettingsViewModel : PageViewModel
                        "the path above is node.exe. Install it from Setup or with install-deps.ps1 -RetireJs.",
         "trivy-config" => "Checks Dockerfiles, Kubernetes, Terraform, Helm, CloudFormation and Azure ARM files for misconfigurations, " +
                           "offline. Remote Terraform modules are never downloaded. Install with: winget install AquaSecurity.Trivy.",
+        "psalm" => "Follows user input through PHP code (Laravel included) to SQL, shell, file, unserialize and HTML sinks. Runs with PHP " +
+                   "8.2 or later (Herd, XAMPP, Laragon or winget); the path above is php.exe. The project's vendor folder and Composer " +
+                   "autoloader are never loaded. Install it from Setup or with install-deps.ps1 -Psalm.",
         _ => null,
     };
 

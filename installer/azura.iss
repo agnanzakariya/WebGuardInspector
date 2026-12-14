@@ -45,6 +45,7 @@ english.DepsGroup=Install dependencies (internet connection needed):
 english.DepSemgrep=Semgrep static analysis (installs Python 3 if missing, then pip install semgrep)
 english.DepDevSkim=DevSkim security linter from Microsoft (dotnet tool; installs the .NET SDK if missing)
 english.DepTrivy=Trivy - checks Dockerfiles, Kubernetes, Terraform and Helm files for misconfigurations (winget)
+english.DepPsalm=Psalm - follows user input through PHP and Laravel code to SQL, shell and file sinks (needs PHP 8.2+, installed with winget if missing)
 english.DepRetireJs=Retire.js - finds vulnerable JavaScript libraries copied into projects (npm; installs Node.js if missing)
 english.DepCodeQL=CodeQL deep analysis - optional, ~700 MB; free for open-source code and research only
 english.DepClamAV=ClamAV antivirus engine (winget, administrator rights) + signature database (~110 MB)
@@ -60,6 +61,7 @@ Name: "semgrep"; Description: "{cm:DepSemgrep}"; GroupDescription: "{cm:DepsGrou
 Name: "devskim"; Description: "{cm:DepDevSkim}"; GroupDescription: "{cm:DepsGroup}"
 Name: "retirejs"; Description: "{cm:DepRetireJs}"; GroupDescription: "{cm:DepsGroup}"
 Name: "trivy"; Description: "{cm:DepTrivy}"; GroupDescription: "{cm:DepsGroup}"
+Name: "psalm"; Description: "{cm:DepPsalm}"; GroupDescription: "{cm:DepsGroup}"
 Name: "codeql"; Description: "{cm:DepCodeQL}"; GroupDescription: "{cm:DepsGroup}"; Flags: unchecked
 Name: "clamav"; Description: "{cm:DepClamAV}"; GroupDescription: "{cm:DepsGroup}"; Flags: unchecked
 Name: "claude"; Description: "{cm:DepClaude}"; GroupDescription: "{cm:DepsGroup}"; Flags: unchecked
@@ -74,7 +76,7 @@ Source: "install-deps.ps1"; DestDir: "{app}\setup"; Flags: ignoreversion
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExe}"
 Name: "{group}\{cm:RepairDeps}"; Filename: "powershell.exe"; \
-  Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\setup\install-deps.ps1"" -Semgrep -DevSkim -RetireJs -Trivy -ClamAV -ClaudeCode"; WorkingDir: "{app}\setup"
+  Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\setup\install-deps.ps1"" -Semgrep -DevSkim -RetireJs -Trivy -Psalm -ClamAV -ClaudeCode"; WorkingDir: "{app}\setup"
 Name: "{group}\{cm:UninstallProgram,{#AppName}}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
 
@@ -91,6 +93,7 @@ begin
   if WizardIsTaskSelected('devskim') then Result := Result + ' -DevSkim';
   if WizardIsTaskSelected('retirejs') then Result := Result + ' -RetireJs';
   if WizardIsTaskSelected('trivy') then Result := Result + ' -Trivy';
+  if WizardIsTaskSelected('psalm') then Result := Result + ' -Psalm';
   if WizardIsTaskSelected('codeql') then Result := Result + ' -CodeQL';
   if WizardIsTaskSelected('clamav') then Result := Result + ' -ClamAV';
   if WizardIsTaskSelected('claude') then Result := Result + ' -ClaudeCode';

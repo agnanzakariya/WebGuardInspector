@@ -36,6 +36,10 @@ public static class ExecutableLocator
     public static string CodeQlHome => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WebGuardInspector", "codeql");
 
+    /// <summary>Azura's copy of Psalm (psalm.phar from the official GitHub release, SHA-256 checked) and its php.ini.</summary>
+    public static string PsalmHome => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WebGuardInspector", "psalm");
+
     /// <summary>Azura's own copy of Retire.js (npm install --prefix) and its vulnerability data file.</summary>
     public static string RetireJsHome => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WebGuardInspector", "retire");
@@ -81,7 +85,28 @@ public static class ExecutableLocator
         }
         yield return Path.Combine(programFiles, "ClamAV");   // ClamAV's MSI (winget Cisco.ClamAV)
         yield return Path.Combine(programFiles, "nodejs");   // Node.js MSI (winget OpenJS.NodeJS.LTS), runs Retire.js
+        foreach (var php in PhpFolders(home)) yield return php;   // PHP for Psalm
         yield return Path.Combine(programFiles, "WebGuardInspector", "tools");
         yield return Path.Combine(AppContext.BaseDirectory, "tools");
+    }
+
+    /// <summary>
+    /// PHP of the usual Windows PHP stacks, newest first: Laravel Herd (its PATH entry holds only php.bat), Laragon and
+    /// XAMPP. A php.exe on PATH or from winget (Links) is found before these.
+    /// </summary>
+    private static IEnumerable<string> PhpFolders(string home)
+    {
+        var drive = Path.GetPathRoot(Environment.GetFolderPath(Environment.SpecialFolder.Windows)) ?? @"C:\";
+        foreach (var (root, pattern) in new[]
+                 {
+                     (Path.Combine(home, ".config", "herd", "bin"), "php*"),
+                     (Path.Combine(drive, "laragon", "bin", "php"), "php-*"),
+                 })
+        {
+            if (!Directory.Exists(root)) continue;
+            foreach (var folder in Directory.EnumerateDirectories(root, pattern).OrderDescending(StringComparer.OrdinalIgnoreCase))
+                yield return folder;
+        }
+        yield return Path.Combine(drive, "xampp", "php");
     }
 }

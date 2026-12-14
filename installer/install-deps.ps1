@@ -12,6 +12,9 @@
                  Node.js LTS is installed with winget if missing
     -Trivy       Trivy (Aqua Security, Apache-2.0) with winget, for misconfigurations in Dockerfiles, Kubernetes,
                  Terraform, Helm, CloudFormation and Azure ARM files
+    -Psalm       Psalm (MIT) for PHP taint analysis: psalm.phar from Psalm's GitHub release, SHA-256 checked, into
+                 %LOCALAPPDATA%\WebGuardInspector\psalm. Needs PHP 8.2 or later: an existing PHP (PATH, Herd, Laragon,
+                 XAMPP) is used, otherwise PHP 8.4 is installed with winget
     -CodeQL      CodeQL bundle (CLI + query packs, about 700 MB) from GitHub's codeql-action releases, SHA-256 checked,
                  extracted to %LOCALAPPDATA%\WebGuardInspector\codeql. CodeQL is free for open-source code and academic
                  research; analysing private or commercial code needs a GitHub Advanced Security licence.
@@ -30,6 +33,7 @@ param(
   [switch]$DevSkim,
   [switch]$RetireJs,
   [switch]$Trivy,
+  [switch]$Psalm,
   [switch]$CodeQL,
   [switch]$ClamAV,
   [switch]$ClaudeCode,
@@ -82,6 +86,26 @@ function Install-WingetPackage([string]$id, [string]$name) {
   $ok = $LASTEXITCODE -eq 0
   Write-Log ($(if ($ok) { "$name installed." } else { "$name could not be installed (winget exit code $LASTEXITCODE)." }))
   return $ok
+}
+
+function Find-Php {
+  # The PHP Azura would use (PATH or winget first, then Herd, Laragon, XAMPP), if it is 8.2 or later.
+  $candidates = @()
+  $cmd = Get-Command php.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -First 1
+  if ($cmd) { $candidates += $cmd }
+  $candidates += Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Links\php.exe'
+  foreach ($root in @((Join-Path $env:USERPROFILE '.config\herd\bin'), (Join-Path $env:SystemDrive 'laragon\bin\php'))) {
+    if (Test-Path $root) {
+      $candidates += Get-ChildItem $root -Directory -Filter 'php*' | Sort-Object Name -Descending | ForEach-Object { Join-Path $_.FullName 'php.exe' }
+    }
+  }
+  $candidates += Join-Path $env:SystemDrive 'xampp\php\php.exe'
+  foreach ($candidate in $candidates) {
+    if (-not (Test-Path $candidate)) { continue }
+    $version = & $candidate -n -r 'echo PHP_VERSION_ID;' 2>$null
+    if ($LASTEXITCODE -eq 0 -and [int]"0$version" -ge 80200) { return $candidate }
+  }
+  return $null
 }
 
 function Find-Python {
@@ -181,6 +205,44 @@ if ($Trivy) {
   $ok = Install-WingetPackage 'AquaSecurity.Trivy' 'Trivy'
   $results['Trivy'] = $(if ($ok) { 'installed (winget)' } else { 'failed: winget could not install AquaSecurity.Trivy' })
   Write-Log "Trivy: $($results['Trivy'])"
+}
+
+if ($Psalm) {
+  Write-Step 'Psalm (PHP taint analysis)'
+  $php = Find-Php
+  if (-not $php) {
+    Write-Log 'PHP 8.2 or later not found.'
+    if (Install-WingetPackage 'PHP.PHP.NTS.8.4' 'PHP 8.4') { $php = Find-Php }
+  }
+  if ($php) {
+    Write-Log "Using PHP: $php"
+    $psalmHome = Join-Path $env:LOCALAPPDATA 'WebGuardInspector\psalm'
+    New-Item -ItemType Directory -Force -Path $psalmHome | Out-Null
+    $target = Join-Path $psalmHome 'psalm.phar'
+    $staged = "$target.new"
+    try {
+      $ProgressPreference = 'SilentlyContinue'
+      $release = Invoke-RestMethod -Uri 'https://api.github.com/repos/vimeo/psalm/releases/latest' -Headers @{ Accept = 'application/vnd.github+json' } -UseBasicParsing
+      $asset = $release.assets | Where-Object { $_.name -eq 'psalm.phar' } | Select-Object -First 1
+      if (-not $asset) { throw 'the latest release has no psalm.phar' }
+      if (-not ($asset.browser_download_url -like 'https://github.com/vimeo/psalm/releases/download/*')) { throw 'unexpected download URL' }
+      if (-not ($asset.digest -like 'sha256:*')) { throw 'GitHub published no SHA-256 for psalm.phar' }
+      Write-Log "Downloading psalm.phar $($release.tag_name) (about $([math]::Round($asset.size / 1MB)) MB)..."
+      Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $staged -UseBasicParsing
+      $expected = $asset.digest.Substring(7).ToLowerInvariant()
+      $actual = (Get-FileHash $staged -Algorithm SHA256).Hash.ToLowerInvariant()
+      if ($expected -ne $actual) { throw "SHA-256 mismatch (expected $expected, got $actual)" }
+      Move-Item -Force $staged $target
+      $results['Psalm'] = "installed in $psalmHome (Psalm $($release.tag_name), PHP $php)"
+    } catch {
+      $results['Psalm'] = "failed: $($_.Exception.Message)"
+    } finally {
+      Remove-Item $staged -Force -ErrorAction SilentlyContinue
+    }
+  } else {
+    $results['Psalm'] = 'skipped: PHP 8.2 or later is not available'
+  }
+  Write-Log "Psalm: $($results['Psalm'])"
 }
 
 if ($CodeQL) {

@@ -1,0 +1,421 @@
+<?php
+// Azura - WebGuard Inspector: Laravel taint stubs for Psalm (MIT, part of Azura).
+//
+// Psalm only knows PHP's own sources ($_GET, $_POST, ...) and sinks (echo, shell_exec, PDO::query, ...). Laravel reads
+// input through Illuminate\Http\Request and runs SQL through the DB facade and the query builders, so without these
+// declarations a Laravel controller looks clean to Psalm.
+//
+// Azura does not load psalm/plugin-laravel: that plugin boots the scanned application (bootstrap/app.php and the
+// project's Composer autoloader), which would run the project's code. These stubs are plain declarations that Psalm
+// reads as data. The project's vendor folder is not analysed either; facades and Eloquent models are declared here
+// so that calls through them reach the sinks.
+//
+// Only what Psalm needs for taint tracking is declared. Methods that are not listed return the builder again
+// (__call / __callStatic), so chains such as User::where(...)->orderByRaw($input) still reach the sink.
+
+namespace Illuminate\Http {
+    class Request
+    {
+        /** @psalm-taint-source input */
+        public function input($key = null, $default = null) {}
+        /** @psalm-taint-source input */
+        public function query($key = null, $default = null) {}
+        /** @psalm-taint-source input */
+        public function post($key = null, $default = null) {}
+        /** @psalm-taint-source input */
+        public function get($key, $default = null) {}
+        /** @psalm-taint-source input */
+        public function all($keys = null) {}
+        /** @psalm-taint-source input */
+        public function only($keys) {}
+        /** @psalm-taint-source input */
+        public function except($keys) {}
+        /** @psalm-taint-source input */
+        public function string($key, $default = null) {}
+        /** @psalm-taint-source input */
+        public function str($key, $default = null) {}
+        /** @psalm-taint-source input */
+        public function header($key = null, $default = null) {}
+        /** @psalm-taint-source input */
+        public function cookie($key = null, $default = null) {}
+        /** @psalm-taint-source input */
+        public function route($param = null, $default = null) {}
+        /** @psalm-taint-source input */
+        public function json($key = null, $default = null) {}
+        /** @psalm-taint-source input */
+        public function getContent($asResource = false) {}
+        /** @psalm-taint-source input */
+        public function fullUrl() {}
+        /** @psalm-taint-source input */
+        public function path() {}
+        /** @psalm-taint-source input */
+        public function validated($key = null, $default = null) {}
+        /** @psalm-taint-source input */
+        public function safe(?array $keys = null) {}
+        /** @return int */
+        public function integer($key, $default = 0) {}
+        /** @return bool */
+        public function boolean($key = null, $default = false) {}
+        /** @return bool */
+        public function has($key) {}
+        /** @return bool */
+        public function filled($key) {}
+        /** @return mixed */
+        public function user($guard = null) {}
+        /** @return mixed */
+        public function file($key = null, $default = null) {}
+        /** @return string|null */
+        public function ip() {}
+        /** @return string */
+        public function method() {}
+        /** @return bool */
+        public function isMethod($method) {}
+        /** @return bool */
+        public function expectsJson() {}
+        /** @return bool */
+        public function ajax() {}
+        /**
+         * $request->email reads the input (or a route parameter) of that name.
+         *
+         * @psalm-taint-source input
+         */
+        public function __get($key) {}
+        /** @return mixed */
+        public function __call($method, $parameters) {}
+    }
+
+    class RedirectResponse
+    {
+        /** @return static */
+        public function __call($method, $parameters) {}
+    }
+}
+
+namespace Illuminate\Foundation\Http {
+    class FormRequest extends \Illuminate\Http\Request
+    {
+        /** @return array */
+        public function rules() {}
+    }
+}
+
+namespace Illuminate\Database\Query {
+    class Expression {}
+
+    class Builder
+    {
+        /**
+         * @psalm-taint-sink sql $sql
+         * @return static
+         */
+        public function whereRaw($sql, $bindings = [], $boolean = 'and') {}
+        /**
+         * @psalm-taint-sink sql $sql
+         * @return static
+         */
+        public function orWhereRaw($sql, $bindings = []) {}
+        /**
+         * @psalm-taint-sink sql $expression
+         * @return static
+         */
+        public function selectRaw($expression, array $bindings = []) {}
+        /**
+         * @psalm-taint-sink sql $sql
+         * @return static
+         */
+        public function havingRaw($sql, array $bindings = [], $boolean = 'and') {}
+        /**
+         * @psalm-taint-sink sql $sql
+         * @return static
+         */
+        public function orHavingRaw($sql, array $bindings = []) {}
+        /**
+         * @psalm-taint-sink sql $sql
+         * @return static
+         */
+        public function orderByRaw($sql, $bindings = []) {}
+        /**
+         * @psalm-taint-sink sql $sql
+         * @return static
+         */
+        public function groupByRaw($sql, array $bindings = []) {}
+        /**
+         * @psalm-taint-sink sql $expression
+         * @return static
+         */
+        public function fromRaw($expression, $bindings = []) {}
+        /** @return static */
+        public function __call($method, $parameters) {}
+    }
+}
+
+namespace Illuminate\Database\Eloquent {
+    class Builder extends \Illuminate\Database\Query\Builder
+    {
+        /** @return static */
+        public function __call($method, $parameters) {}
+    }
+
+    /** @mixin Builder */
+    abstract class Model
+    {
+        /** @return Builder */
+        public static function query() {}
+        /**
+         * @psalm-taint-sink sql $sql
+         * @return Builder
+         */
+        public static function whereRaw($sql, $bindings = [], $boolean = 'and') {}
+        /**
+         * @psalm-taint-sink sql $expression
+         * @return Builder
+         */
+        public static function selectRaw($expression, array $bindings = []) {}
+        /**
+         * @psalm-taint-sink sql $sql
+         * @return Builder
+         */
+        public static function orderByRaw($sql, $bindings = []) {}
+        /**
+         * @psalm-taint-sink sql $sql
+         * @return Builder
+         */
+        public static function havingRaw($sql, array $bindings = [], $boolean = 'and') {}
+        /** @return mixed */
+        public function __get($key) {}
+        /** @return mixed */
+        public function __call($method, $parameters) {}
+        /** @return Builder */
+        public static function __callStatic($method, $parameters) {}
+    }
+}
+
+namespace Illuminate\Database {
+    class Connection
+    {
+        /** @psalm-taint-sink sql $query */
+        public function select($query, $bindings = [], $useReadPdo = true) {}
+        /** @psalm-taint-sink sql $query */
+        public function selectOne($query, $bindings = [], $useReadPdo = true) {}
+        /** @psalm-taint-sink sql $query */
+        public function scalar($query, $bindings = [], $useReadPdo = true) {}
+        /** @psalm-taint-sink sql $query */
+        public function cursor($query, $bindings = [], $useReadPdo = true) {}
+        /** @psalm-taint-sink sql $query */
+        public function insert($query, $bindings = []) {}
+        /** @psalm-taint-sink sql $query */
+        public function update($query, $bindings = []) {}
+        /** @psalm-taint-sink sql $query */
+        public function delete($query, $bindings = []) {}
+        /** @psalm-taint-sink sql $query */
+        public function statement($query, $bindings = []) {}
+        /** @psalm-taint-sink sql $query */
+        public function affectingStatement($query, $bindings = []) {}
+        /** @psalm-taint-sink sql $query */
+        public function unprepared($query) {}
+        /**
+         * @psalm-taint-sink sql $value
+         * @return \Illuminate\Database\Query\Expression
+         */
+        public function raw($value) {}
+        /**
+         * @psalm-taint-sink sql $table
+         * @return \Illuminate\Database\Query\Builder
+         */
+        public function table($table, $as = null) {}
+        /** @return mixed */
+        public function __call($method, $parameters) {}
+    }
+}
+
+namespace Illuminate\Support\Facades {
+    class DB
+    {
+        /** @psalm-taint-sink sql $query */
+        public static function select($query, $bindings = [], $useReadPdo = true) {}
+        /** @psalm-taint-sink sql $query */
+        public static function selectOne($query, $bindings = [], $useReadPdo = true) {}
+        /** @psalm-taint-sink sql $query */
+        public static function scalar($query, $bindings = [], $useReadPdo = true) {}
+        /** @psalm-taint-sink sql $query */
+        public static function cursor($query, $bindings = [], $useReadPdo = true) {}
+        /** @psalm-taint-sink sql $query */
+        public static function insert($query, $bindings = []) {}
+        /** @psalm-taint-sink sql $query */
+        public static function update($query, $bindings = []) {}
+        /** @psalm-taint-sink sql $query */
+        public static function delete($query, $bindings = []) {}
+        /** @psalm-taint-sink sql $query */
+        public static function statement($query, $bindings = []) {}
+        /** @psalm-taint-sink sql $query */
+        public static function affectingStatement($query, $bindings = []) {}
+        /** @psalm-taint-sink sql $query */
+        public static function unprepared($query) {}
+        /**
+         * @psalm-taint-sink sql $value
+         * @return \Illuminate\Database\Query\Expression
+         */
+        public static function raw($value) {}
+        /**
+         * @psalm-taint-sink sql $table
+         * @return \Illuminate\Database\Query\Builder
+         */
+        public static function table($table, $as = null) {}
+        /** @return \Illuminate\Database\Connection */
+        public static function connection($name = null) {}
+        /** @return mixed */
+        public static function __callStatic($method, $parameters) {}
+    }
+
+    class Process
+    {
+        /** @psalm-taint-sink shell $command */
+        public static function run($command = null, ?callable $output = null) {}
+        /** @psalm-taint-sink shell $command */
+        public static function start($command = null, ?callable $output = null) {}
+        /** @return mixed */
+        public static function __callStatic($method, $parameters) {}
+    }
+
+    class Http
+    {
+        /** @psalm-taint-sink ssrf $url */
+        public static function get($url, $query = null) {}
+        /** @psalm-taint-sink ssrf $url */
+        public static function post($url, $data = []) {}
+        /** @psalm-taint-sink ssrf $url */
+        public static function put($url, $data = []) {}
+        /** @psalm-taint-sink ssrf $url */
+        public static function patch($url, $data = []) {}
+        /** @psalm-taint-sink ssrf $url */
+        public static function delete($url, $data = []) {}
+        /** @psalm-taint-sink ssrf $url */
+        public static function head($url, $query = null) {}
+        /** @return mixed */
+        public static function __callStatic($method, $parameters) {}
+    }
+
+    class Storage
+    {
+        /** @psalm-taint-sink file $path */
+        public static function get($path) {}
+        /** @psalm-taint-sink file $path */
+        public static function put($path, $contents, $options = []) {}
+        /** @psalm-taint-sink file $paths */
+        public static function delete($paths) {}
+        /** @psalm-taint-sink file $path */
+        public static function download($path, $name = null, array $headers = []) {}
+        /** @psalm-taint-sink file $path */
+        public static function readStream($path) {}
+        /** @return mixed */
+        public static function __callStatic($method, $parameters) {}
+    }
+
+    class Redirect
+    {
+        /** @psalm-taint-sink redirect $path */
+        public static function to($path, $status = 302, $headers = [], $secure = null) {}
+        /** @psalm-taint-sink redirect $path */
+        public static function away($path, $status = 302, $headers = []) {}
+        /** @return mixed */
+        public static function __callStatic($method, $parameters) {}
+    }
+}
+
+namespace Illuminate\Routing {
+    class Redirector
+    {
+        /**
+         * @psalm-taint-sink redirect $path
+         * @return \Illuminate\Http\RedirectResponse
+         */
+        public function to($path, $status = 302, $headers = [], $secure = null) {}
+        /**
+         * @psalm-taint-sink redirect $path
+         * @return \Illuminate\Http\RedirectResponse
+         */
+        public function away($path, $status = 302, $headers = []) {}
+        /** @return \Illuminate\Http\RedirectResponse */
+        public function __call($method, $parameters) {}
+    }
+
+    class ResponseFactory
+    {
+        /** @psalm-taint-sink file $file */
+        public function download($file, $name = null, array $headers = [], $disposition = 'attachment') {}
+        /** @psalm-taint-sink file $file */
+        public function file($file, array $headers = []) {}
+        /** @psalm-taint-sink html $content */
+        public function make($content = '', $status = 200, array $headers = []) {}
+        /** @return mixed */
+        public function __call($method, $parameters) {}
+    }
+}
+
+namespace {
+    /**
+     * Without arguments request() returns the Request object; with a key, the input value.
+     *
+     * @psalm-taint-source input
+     * @psalm-return ($key is null ? \Illuminate\Http\Request : mixed)
+     */
+    function request($key = null, $default = null) {}
+
+    /**
+     * @psalm-taint-sink redirect $to
+     * @psalm-return ($to is null ? \Illuminate\Routing\Redirector : \Illuminate\Http\RedirectResponse)
+     */
+    function redirect($to = null, $status = 302, $headers = [], $secure = null) {}
+
+    /**
+     * @psalm-taint-sink html $content
+     * @psalm-return ($content is null ? \Illuminate\Routing\ResponseFactory : mixed)
+     */
+    function response($content = null, $status = 200, array $headers = []) {}
+
+    /**
+     * Laravel's HTML escaping helper (Blade's {{ }} uses it).
+     *
+     * @psalm-taint-escape html
+     * @psalm-taint-escape has_quotes
+     * @psalm-flow ($value) -> return
+     * @return string
+     */
+    function e($value, $doubleEncode = true) {}
+
+    /**
+     * @psalm-flow ($path) -> return
+     * @return string
+     */
+    function storage_path($path = '') {}
+    /**
+     * @psalm-flow ($path) -> return
+     * @return string
+     */
+    function public_path($path = '') {}
+    /**
+     * @psalm-flow ($path) -> return
+     * @return string
+     */
+    function base_path($path = '') {}
+    /**
+     * @psalm-flow ($path) -> return
+     * @return string
+     */
+    function resource_path($path = '') {}
+    /**
+     * @psalm-flow ($path) -> return
+     * @return string
+     */
+    function app_path($path = '') {}
+
+    /** @return mixed */
+    function config($key = null, $default = null) {}
+    /** @return mixed */
+    function env($key, $default = null) {}
+
+    // Common aliases (config/app.php "aliases"): \DB::select(...) and friends.
+    class DB extends \Illuminate\Support\Facades\DB {}
+    class Storage extends \Illuminate\Support\Facades\Storage {}
+    class Redirect extends \Illuminate\Support\Facades\Redirect {}
+}

@@ -139,7 +139,7 @@ public sealed class McpToolset
             Schema(("path", "string", "Manifest or lockfile to read; omit to list the manifests in the project", false)),
             GetDependencyManifestAsync);
         yield return new Tool(D("run_security_rules"), "Run security engines",
-            Schema(("engine", "string", "semgrep, gitleaks, osv-scanner, yara-x, clamav, devskim, retire-js, trivy-config, codeql (if switched on) or all", true)),
+            Schema(("engine", "string", "semgrep, gitleaks, osv-scanner, yara-x, clamav, devskim, retire-js, trivy-config, psalm, codeql (if switched on) or all", true)),
             RunSecurityRulesAsync);
         yield return new Tool(D("lookup_vulnerability"), "Look up package vulnerabilities",
             Schema(("ecosystem", "string", "OSV ecosystem: npm, PyPI, NuGet, Maven, Go, crates.io, RubyGems, Packagist, Pub", true),

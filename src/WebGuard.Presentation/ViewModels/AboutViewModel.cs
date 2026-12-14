@@ -105,6 +105,8 @@ public sealed class AboutViewModel : ObservableObject
                 "https://github.com/jvoisin/php-malware-finder/blob/master/LICENSE"),
             License("Trivy", "Apache-2.0", "Installed separately (winget AquaSecurity.Trivy); misconfiguration checks built into Trivy", null,
                 "https://github.com/aquasecurity/trivy/blob/main/LICENSE"),
+            License("Psalm", "MIT", "Installed separately (psalm.phar from its GitHub release); runs with your PHP. Laravel taint stubs in rules\\psalm are Azura's own", null,
+                "https://github.com/vimeo/psalm/blob/master/LICENSE"),
             License("Retire.js", "Apache-2.0", "Installed separately with npm into Azura's folder (retire); vulnerability data from the Retire.js repository", null, "https://github.com/RetireJS/retire.js/blob/master/LICENSE.md"),
             License("DevSkim", "MIT", "Installed separately (dotnet tool Microsoft.CST.DevSkim.CLI)", null, "https://github.com/microsoft/DevSkim/blob/main/LICENSE.txt"),
             License("CodeQL", "GitHub CodeQL Terms", "Optional, installed separately; free for open-source code and research, private code needs GitHub Advanced Security",

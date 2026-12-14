@@ -17,6 +17,8 @@ public enum ComponentSource
     DotnetTool,
     /// <summary>An npm package Azura installed in its own folder (Retire.js): "npm install --prefix … pkg@latest".</summary>
     NpmLocal,
+    /// <summary>A file Azura downloaded into its own folder from the official GitHub release (Psalm's psalm.phar), SHA-256 checked.</summary>
+    GitHubFile,
     /// <summary>Installed some other way; updated by hand.</summary>
     Manual,
     /// <summary>Not installed.</summary>
@@ -41,11 +43,12 @@ public sealed record ComponentState(
 {
     /// <summary>A broken installation that Azura can reinstall the way it was installed.</summary>
     public bool CanRepair => NeedsRepair && Source is ComponentSource.Bundled or ComponentSource.Winget or ComponentSource.Pip or ComponentSource.DotnetTool
-        or ComponentSource.NpmLocal;
+        or ComponentSource.NpmLocal or ComponentSource.GitHubFile;
 
     /// <summary>Update can be done from the app (not for manual installs or when the latest version is unknown).</summary>
     public bool CanUpdate => UpdateAvailable && Source is ComponentSource.Bundled or ComponentSource.Winget or ComponentSource.Pip
-        or ComponentSource.ClaudeUpdater or ComponentSource.SignatureUpdater or ComponentSource.DotnetTool or ComponentSource.NpmLocal;
+        or ComponentSource.ClaudeUpdater or ComponentSource.SignatureUpdater or ComponentSource.DotnetTool or ComponentSource.NpmLocal
+        or ComponentSource.GitHubFile;
 }
 
 public interface IComponentUpdater

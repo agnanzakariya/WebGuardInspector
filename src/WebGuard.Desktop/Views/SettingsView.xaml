@@ -340,7 +340,7 @@
             </ItemsControl.ItemTemplate>
           </ItemsControl>
           <TextBlock Style="{StaticResource Text.Caption}" TextWrapping="Wrap" Margin="0,2,0,0"
-                     Text="Each tool is updated the way it was installed: bundled tools from their official GitHub release (SHA-256 checked), winget packages (ClamAV, Trivy) with winget, Semgrep with pip, DevSkim with dotnet tool, Retire.js with npm in Azura's own folder (its vulnerability data is refreshed daily), Claude Code with claude update. CodeQL is updated by hand (download the newer bundle)."/>
+                     Text="Each tool is updated the way it was installed: bundled tools from their official GitHub release (SHA-256 checked), winget packages (ClamAV, Trivy) with winget, Semgrep with pip, DevSkim with dotnet tool, Retire.js with npm in Azura's own folder (its vulnerability data is refreshed daily), Psalm's psalm.phar from its GitHub release (SHA-256 checked), Claude Code with claude update. CodeQL is updated by hand (download the newer bundle)."/>
         </StackPanel>
       </Border>
 

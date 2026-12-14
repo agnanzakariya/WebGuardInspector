@@ -60,6 +60,7 @@ public sealed class ComponentRowViewModel : ObservableObject
             : "GitHub download (Azura's copy, updated daily)",
         ComponentSource.DotnetTool => "dotnet tool (NuGet)",
         ComponentSource.NpmLocal => "npm (Azura's own folder)",
+        ComponentSource.GitHubFile => "GitHub release (Azura's own folder)",
         ComponentSource.Manual => "installed manually",
         _ => "not installed",
     };

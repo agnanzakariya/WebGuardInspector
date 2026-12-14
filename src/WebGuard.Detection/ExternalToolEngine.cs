@@ -56,6 +56,15 @@ public abstract partial class ExternalToolEngine : ISecurityEngine, IIncremental
 
     protected virtual IReadOnlyList<string> VersionArguments => ["--version"];
 
+    /// <summary>Arguments of the version probe for this executable; <see cref="VersionArguments"/> unless they depend on its location.</summary>
+    protected virtual IReadOnlyList<string> VersionArgumentsFor(string executablePath) => VersionArguments;
+
+    /// <summary>
+    /// The path the engine runs once the executable is found; the found path by default. An engine whose tool needs files
+    /// next to it (php.exe and its ext folder) resolves a link (WinGet's Links folder) to the real file here.
+    /// </summary>
+    protected virtual string ResolveExecutablePath(string path) => path;
+
     protected virtual string InstallHint => $"Install {Info.DisplayName} or set its executable path in Settings.";
 
     /// <summary>Something besides the executable the engine needs (e.g. a signature database); null when all is there.</summary>
@@ -228,7 +237,7 @@ public abstract partial class ExternalToolEngine : ISecurityEngine, IIncremental
     private async Task<string?> ProbeVersionAsync(string path, CancellationToken cancellationToken)
     {
         var workDir = Path.GetDirectoryName(path) ?? Path.GetTempPath();
-        var result = await Runner.RunAsync(new ProcessRunRequest(path, VersionArguments, workDir, VersionTimeout, 64 * 1024,
+        var result = await Runner.RunAsync(new ProcessRunRequest(path, VersionArgumentsFor(path), workDir, VersionTimeout, 64 * 1024,
             BuildEnvironment(path)), cancellationToken).ConfigureAwait(false);
         if (BrokenInstall.IsBrokenExitCode(result.ExitCode))
             throw new EngineRunException(BrokenInstall.Describe(path, result.ExitCode));
@@ -246,9 +255,9 @@ public abstract partial class ExternalToolEngine : ISecurityEngine, IIncremental
             if (OperatingSystem.IsWindows() && !configured.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
                 return (null, "Configured executable must be an .exe file.");
             if (!File.Exists(configured)) return (null, "Configured executable not found: " + configured);
-            return (configured, null);
+            return (ResolveExecutablePath(configured), null);
         }
-        return (ExecutableLocator.Find(ExecutableNames), null);
+        return ExecutableLocator.Find(ExecutableNames) is { } found ? (ResolveExecutablePath(found), null) : (null, null);
     }
 
     private string[] ResolveRules(ExternalToolOptions options)

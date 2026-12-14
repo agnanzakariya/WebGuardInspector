@@ -17,6 +17,7 @@ namespace WebGuard.Intelligence;
 /// <item>Semgrep installed with pip: <c>python -m pip install --upgrade semgrep</c> with the Python that owns it;</item>
 /// <item>DevSkim (a .NET global tool): <c>dotnet tool update --global …</c>;</item>
 /// <item>Retire.js (npm, in Azura's own folder): <c>node npm-cli.js install --prefix … retire@latest --ignore-scripts</c>;</item>
+/// <item>Psalm (psalm.phar in Azura's own folder): the release asset, SHA-256 checked like a bundled exe;</item>
 /// <item>Claude Code: <c>claude update</c>.</item>
 /// </list>
 /// Version lookups only read public metadata (GitHub releases, PyPI, npm); no project data is sent.
@@ -50,6 +51,10 @@ public sealed partial class ComponentUpdateService(HttpClient http, IExternalPro
     private static string RetireJsHome => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WebGuardInspector", "retire");
 
+    /// <summary>Azura's copy of psalm.phar (same folder as ExecutableLocator.PsalmHome in WebGuard.Detection).</summary>
+    private static string PsalmPhar => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WebGuardInspector", "psalm", "psalm.phar");
+
     private static readonly Spec[] Specs =
     [
         new("semgrep", "semgrep.exe", PyPiPackage: "semgrep"),
@@ -64,6 +69,8 @@ public sealed partial class ComponentUpdateService(HttpClient http, IExternalPro
                         @"%LOCALAPPDATA%\WebGuardInspector\codeql (free for open-source code and research; private code needs a GitHub Advanced Security licence)"),
         new("trivy-config", "trivy.exe", "aquasecurity/trivy", "AquaSecurity.Trivy",
             ManualHint: "Install it with: winget install AquaSecurity.Trivy"),
+        new("psalm", "php.exe", "vimeo/psalm", Asset: PsalmAsset(),
+            ManualHint: "Install PHP 8.2 or later (Herd, XAMPP, Laragon or winget install PHP.PHP.NTS.8.4), then run install-deps.ps1 -Psalm or Setup again"),
         new("retire-js", "node.exe", NpmPackage: RetireJsPackage,
             ManualHint: "Install Node.js (winget install OpenJS.NodeJS.LTS), then run install-deps.ps1 -RetireJs or Setup again"),
         new("claude-code", "claude.exe", NpmPackage: "@anthropic-ai/claude-code"),
@@ -133,6 +140,7 @@ public sealed partial class ComponentUpdateService(HttpClient http, IExternalPro
                 ComponentSource.Pip => "Repair reinstalls it with pip.",
                 ComponentSource.DotnetTool => "Repair reinstalls it with dotnet tool.",
                 ComponentSource.NpmLocal => "Repair reinstalls it with npm in Azura's folder.",
+                ComponentSource.GitHubFile => "Repair downloads it again from its official GitHub release (SHA-256 checked).",
                 ComponentSource.Bundled => "Repair downloads it again from its official GitHub release (SHA-256 checked).",
                 _ => "Reinstall it the way you installed it.",
             };
@@ -193,6 +201,7 @@ public sealed partial class ComponentUpdateService(HttpClient http, IExternalPro
             ComponentSource.Pip => await UpdateWithPipAsync(spec, component, progress, cancellationToken).ConfigureAwait(false),
             ComponentSource.DotnetTool => await DotnetToolAsync(spec, component, ["update", "--global", spec.NuGetTool!], "updated", progress, cancellationToken).ConfigureAwait(false),
             ComponentSource.NpmLocal => await NpmLocalAsync(component, "latest", false, progress, cancellationToken).ConfigureAwait(false),
+            ComponentSource.GitHubFile => await UpdateGitHubFileAsync(spec, component, progress, cancellationToken).ConfigureAwait(false),
             ComponentSource.ClaudeUpdater => await UpdateClaudeAsync(component, progress, cancellationToken).ConfigureAwait(false),
             _ => throw new InvalidOperationException($"{component.Name} was not installed by a method Azura can update."),
         };
@@ -238,6 +247,9 @@ public sealed partial class ComponentUpdateService(HttpClient http, IExternalPro
                 return await DotnetToolAsync(spec, component, ["install", "--global", spec.NuGetTool], "reinstalled", progress, cancellationToken).ConfigureAwait(false);
             case ComponentSource.NpmLocal:
                 return await NpmLocalAsync(component, component.InstalledVersion ?? "latest", true, progress, cancellationToken).ConfigureAwait(false);
+            case ComponentSource.GitHubFile:
+                await UpdateGitHubFileAsync(spec, component, progress, cancellationToken).ConfigureAwait(false);
+                return $"{component.Name} was downloaded again and replaced.";
             default:
                 throw new InvalidOperationException($"{component.Name} was not installed by a method Azura can repair; reinstall it by hand.");
         }
@@ -248,22 +260,7 @@ public sealed partial class ComponentUpdateService(HttpClient http, IExternalPro
     private async Task<string> UpdateBundledAsync(Spec spec, ComponentState component, IProgress<string>? progress, CancellationToken cancellationToken)
     {
         var target = component.ExecutablePath ?? throw new InvalidOperationException("The executable path is unknown.");
-        progress?.Report($"Looking up the {component.Name} release on GitHub…");
-        using var release = await GitHubReleaseAsync(spec.GitHubRepo!, cancellationToken).ConfigureAwait(false);
-        var asset = release.RootElement.GetProperty("assets").EnumerateArray()
-            .FirstOrDefault(a => spec.Asset!.IsMatch(a.GetProperty("name").GetString() ?? string.Empty));
-        if (asset.ValueKind != JsonValueKind.Object) throw new InvalidOperationException($"The latest {component.Name} release has no Windows x64 download.");
-        var name = asset.GetProperty("name").GetString()!;
-        var url = new Uri(asset.GetProperty("browser_download_url").GetString()!);
-        if (!IsReleaseDownload(url, spec.GitHubRepo!)) throw new InvalidOperationException("The download URL is not an official release asset.");
-        var digest = asset.TryGetProperty("digest", out var d) && d.GetString() is { } dg && dg.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase)
-            ? dg["sha256:".Length..].ToLowerInvariant()
-            : throw new InvalidOperationException("GitHub published no SHA-256 for this download, so it is not installed automatically.");
-
-        progress?.Report($"Downloading {name}…");
-        var bytes = await DownloadAsync(url, cancellationToken).ConfigureAwait(false);
-        var actual = Convert.ToHexStringLower(SHA256.HashData(bytes));
-        if (actual != digest) throw new InvalidOperationException($"The download does not match GitHub's SHA-256 (expected {digest}, got {actual}); nothing was changed.");
+        var (name, bytes) = await DownloadReleaseAssetAsync(spec, component, progress, cancellationToken).ConfigureAwait(false);
 
         byte[] exe;
         if (name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
@@ -298,6 +295,40 @@ public sealed partial class ComponentUpdateService(HttpClient http, IExternalPro
         }
         var version = await RunAsync(target, ["--version"], Path.GetDirectoryName(target)!, cancellationToken).ConfigureAwait(false);
         return $"{component.Name} updated: {FirstLine(version.StandardOutput)}";
+    }
+
+    /// <summary>Psalm: psalm.phar from the latest release replaces Azura's copy (php.exe, the component's executable, is not touched).</summary>
+    private async Task<string> UpdateGitHubFileAsync(Spec spec, ComponentState component, IProgress<string>? progress, CancellationToken cancellationToken)
+    {
+        var (_, bytes) = await DownloadReleaseAssetAsync(spec, component, progress, cancellationToken).ConfigureAwait(false);
+        var target = PsalmPhar;
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        var staged = target + ".new";
+        await File.WriteAllBytesAsync(staged, bytes, cancellationToken).ConfigureAwait(false);
+        File.Move(staged, target, overwrite: true);
+        return $"{component.Name} updated to the latest release.";
+    }
+
+    private async Task<(string Name, byte[] Bytes)> DownloadReleaseAssetAsync(Spec spec, ComponentState component, IProgress<string>? progress,
+        CancellationToken cancellationToken)
+    {
+        progress?.Report($"Looking up the {component.Name} release on GitHub…");
+        using var release = await GitHubReleaseAsync(spec.GitHubRepo!, cancellationToken).ConfigureAwait(false);
+        var asset = release.RootElement.GetProperty("assets").EnumerateArray()
+            .FirstOrDefault(a => spec.Asset!.IsMatch(a.GetProperty("name").GetString() ?? string.Empty));
+        if (asset.ValueKind != JsonValueKind.Object) throw new InvalidOperationException($"The latest {component.Name} release has no Windows x64 download.");
+        var name = asset.GetProperty("name").GetString()!;
+        var url = new Uri(asset.GetProperty("browser_download_url").GetString()!);
+        if (!IsReleaseDownload(url, spec.GitHubRepo!)) throw new InvalidOperationException("The download URL is not an official release asset.");
+        var digest = asset.TryGetProperty("digest", out var d) && d.GetString() is { } dg && dg.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase)
+            ? dg["sha256:".Length..].ToLowerInvariant()
+            : throw new InvalidOperationException("GitHub published no SHA-256 for this download, so it is not installed automatically.");
+
+        progress?.Report($"Downloading {name}…");
+        var bytes = await DownloadAsync(url, cancellationToken).ConfigureAwait(false);
+        var actual = Convert.ToHexStringLower(SHA256.HashData(bytes));
+        if (actual != digest) throw new InvalidOperationException($"The download does not match GitHub's SHA-256 (expected {digest}, got {actual}); nothing was changed.");
+        return (name, bytes);
     }
 
     private async Task<byte[]> DownloadAsync(Uri url, CancellationToken cancellationToken)
@@ -458,6 +489,8 @@ public sealed partial class ComponentUpdateService(HttpClient http, IExternalPro
             return File.Exists(Path.Combine(RetireJsHome, "node_modules", "retire", "lib", "cli.js"))
                 ? ComponentSource.NpmLocal
                 : ComponentSource.Missing;
+        // Psalm runs with whatever PHP is installed; what Azura manages is its own psalm.phar.
+        if (component.Id == "psalm") return File.Exists(PsalmPhar) ? ComponentSource.GitHubFile : ComponentSource.Missing;
         if (spec is { NuGetTool: not null } && path.Contains(@"\.dotnet\tools\", StringComparison.OrdinalIgnoreCase)) return ComponentSource.DotnetTool;
         if (spec is { Asset: not null } && IsUnder(path, bundledToolsFolder)) return ComponentSource.Bundled;
         if (spec is { WingetId: not null } && path.Contains(@"\Microsoft\WinGet\", StringComparison.OrdinalIgnoreCase)) return ComponentSource.Winget;
@@ -514,6 +547,9 @@ public sealed partial class ComponentUpdateService(HttpClient http, IExternalPro
 
     [GeneratedRegex(@"^yara-x-v[\d.]+-x86_64-pc-windows-msvc\.zip$", RegexOptions.IgnoreCase)]
     private static partial Regex YaraAsset();
+
+    [GeneratedRegex(@"^psalm\.phar$", RegexOptions.IgnoreCase)]
+    private static partial Regex PsalmAsset();
 
     [GeneratedRegex(@"^Python(\d)(\d+)$", RegexOptions.IgnoreCase)]
     private static partial Regex PythonFolder();
