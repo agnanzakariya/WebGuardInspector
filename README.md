@@ -1,4 +1,4 @@
-# Azura — WebGuard Inspector v1.3.0
+# Azura — WebGuard Inspector v1.3.1
 
 **Homepage:** <https://agnanzakariya.github.io/WebGuardInspector/> · **Unduh:** [rilis terbaru](https://github.com/agnanzakariya/WebGuardInspector/releases/latest)
 
@@ -389,6 +389,8 @@ ClamAV (GPL-2.0), Semgrep, DevSkim (MIT), CodeQL (GitHub CodeQL Terms), Claude C
 dipasang terpisah sesuai lisensinya.
 
 ## Changelog
+
+**1.3.1** — Filter severity (All, Critical, High, Medium, Low) di bawah judul *Security Findings*, bisa digabung dengan pencarian dan menampilkan jumlah temuan yang terlihat. Tombol engine di *Settings → Engines* kini langsung tersimpan tanpa menekan Save, sehingga CodeQL yang dinyalakan langsung ikut di scan berikutnya. 122 tests.
 
 **1.3.0** — Dua engine baru lewat pembaca **SARIF** bersama (`SarifReader`: path relatif/`%SRCROOT%`/`file://`, baris kode dibaca dari file dan diredaksi, CWE dari tag, `security-severity`, langkah aliran data source → sink sebagai bukti, saran pengganti dan tautan panduan sebagai remediasi). **DevSkim** (Microsoft, MIT) aktif secara default; **CodeQL** opsional dan mati secara default (lambat, lisensi terbatas), menganalisis salinan berisi file source saja sehingga tidak ada `dotnet restore`, Maven/Gradle atau skrip proyek yang berjalan, dan dilewati bila tidak ada file yang berubah. Keduanya tampil di *Settings → Components* (DevSkim di-update/di-repair lewat `dotnet tool`) dan bisa dipasang dari Setup atau `install-deps.ps1 -DevSkim -CodeQL`. Laporan PDF memuat bagian **Finding details and remediation**: satu blok per temuan (bernomor sama dengan tabel) berisi deskripsi, bukti teredaksi, referensi CWE/advisory, **rekomendasi remediation** (dari engine, atau panduan umum sesuai kategori bila engine tidak memberi), **status remediation** (fix diterapkan/dibatalkan/diusulkan, verdict, catatan reviewer) serta analisis AI dan fix lengkap dengan diff. Maksimal 400 temuan dirinci (temuan dengan aktivitas selalu dirinci); sisanya tetap di tabel dan ekspor JSON. 120 tests.
 

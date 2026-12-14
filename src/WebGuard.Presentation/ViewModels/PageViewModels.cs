@@ -57,6 +57,7 @@ public sealed class FindingsViewModel : PageViewModel, IDisposable
     private SeveritySummary _summary = SeveritySummary.Empty;
     private FindingItemViewModel? _selected;
     private string _searchText = string.Empty;
+    private string _severityFilter = "All";
     private IReadOnlyList<SecurityFinding> _all = [];
     private ScanReport? _report;
     private readonly IAiSecurityAnalyst? _analyst;
@@ -325,13 +326,40 @@ public sealed class FindingsViewModel : PageViewModel, IDisposable
         set { if (SetProperty(ref _searchText, value ?? string.Empty)) Rebuild(); }
     }
 
+    /// <summary>Choices of the severity filter above the findings list; "Low" also lists Info findings.</summary>
+    public static IReadOnlyList<string> SeverityFilters { get; } = ["All", "Critical", "High", "Medium", "Low"];
+
+    public string SeverityFilter
+    {
+        get => _severityFilter;
+        set { if (SetProperty(ref _severityFilter, SeverityFilters.Contains(value) ? value : "All")) Rebuild(); }
+    }
+
+    /// <summary>"230 of 4,902 shown" while a filter or search hides findings.</summary>
+    public string FilterCaption => Findings.Count == _all.Count
+        ? string.Empty
+        : $"{DisplayFormat.Count(Findings.Count)} of {DisplayFormat.Count(_all.Count)} shown";
+
+    private bool MatchesSeverity(SecurityFinding f) => _severityFilter switch
+    {
+        "Critical" => f.Severity == Severity.Critical,
+        "High" => f.Severity == Severity.High,
+        "Medium" => f.Severity == Severity.Medium,
+        "Low" => f.Severity is Severity.Low or Severity.Info,
+        _ => true,
+    };
+
     private bool AnyEngineCompleted => _report?.Engines.Any(e => e.Outcome == "Completed") == true;
 
-    public string EmptyTitle => _report is null ? "No scan yet" : AnyEngineCompleted ? "No findings" : "No security engine ran";
+    public string EmptyTitle => _report is null ? "No scan yet"
+        : _all.Count > 0 ? "No findings match the filter"
+        : AnyEngineCompleted ? "No findings" : "No security engine ran";
 
     public string EmptyMessage => _report is null
         ? "Run a scan. Semgrep (SAST), Gitleaks (secrets), OSV-Scanner (dependencies), YARA-X (signatures) and the " +
           "MalwareBazaar hash lookup report here with severity, evidence and remediation."
+        : _all.Count > 0
+            ? $"{DisplayFormat.Count(_all.Count)} findings are hidden by the severity filter or search. Choose All or clear the search."
         : AnyEngineCompleted
             ? "The engines that ran found nothing in the inventoried files. Engines that did not run are listed below with the reason."
             : "Install at least one engine (or set its executable path in Settings) and scan again. The status of each engine is listed below.";
@@ -358,6 +386,7 @@ public sealed class FindingsViewModel : PageViewModel, IDisposable
         Findings.Clear();
         var term = SearchText.Trim();
         foreach (var f in _all
+                     .Where(MatchesSeverity)
                      .Where(f => term.Length == 0 ||
                                  f.Title.Contains(term, StringComparison.OrdinalIgnoreCase) ||
                                  f.RuleId.Contains(term, StringComparison.OrdinalIgnoreCase) ||
@@ -369,7 +398,7 @@ public sealed class FindingsViewModel : PageViewModel, IDisposable
             Findings.Add(new FindingItemViewModel(f));
         }
         SelectedFinding = Findings.FirstOrDefault(f => f.Finding.Fingerprint == keepFingerprint) ?? Findings.FirstOrDefault();
-        foreach (var n in new[] { nameof(HasFindings), nameof(HasNoFindings), nameof(TotalCount), nameof(TotalText), nameof(SeverityCaption) })
+        foreach (var n in new[] { nameof(HasFindings), nameof(HasNoFindings), nameof(TotalCount), nameof(TotalText), nameof(SeverityCaption), nameof(FilterCaption), nameof(EmptyTitle), nameof(EmptyMessage) })
             OnPropertyChanged(n);
     }
 }
@@ -951,6 +980,31 @@ public sealed class SettingsViewModel : PageViewModel
         SaveMessage = "Defaults restored. Press Save to apply.";
     }
 
+    /// <summary>
+    /// An engine switch takes effect at once (other settings wait for Save): a switched-on engine that silently stayed off
+    /// because Save was not pressed looked like a broken engine.
+    /// </summary>
+    private void ApplyEngineSwitch(EngineSettingViewModel engine)
+    {
+        var id = engine.Id;
+        var on = engine.Enabled;
+        _settings.Update(s => AppSettings.IsOptional(id)
+            ? s with
+            {
+                EnabledOptionalEngines = on
+                    ? [.. s.EnabledOptionalEngines.Where(e => !string.Equals(e, id, StringComparison.OrdinalIgnoreCase)), id]
+                    : [.. s.EnabledOptionalEngines.Where(e => !string.Equals(e, id, StringComparison.OrdinalIgnoreCase))],
+            }
+            : s with
+            {
+                DisabledEngines = on
+                    ? [.. s.DisabledEngines.Where(e => !string.Equals(e, id, StringComparison.OrdinalIgnoreCase))]
+                    : [.. s.DisabledEngines.Where(e => !string.Equals(e, id, StringComparison.OrdinalIgnoreCase)), id],
+            });
+        SaveMessage = $"{engine.Name} switched {(on ? "on" : "off")}. It applies to the next scan.";
+        Saved?.Invoke(this, EventArgs.Empty);
+    }
+
     private static string? EngineNote(string engineId) => engineId switch
     {
         "codeql" => "Optional, off by default. Slow: several minutes per language. Analyses C#, Java, JavaScript/TypeScript, Python and Ruby " +
@@ -984,9 +1038,14 @@ public sealed class SettingsViewModel : PageViewModel
         EngineSettings.Clear();
         foreach (var engine in EngineCatalog.Engines.Where(e => e.Id is not ("malware-hash" or "second-brain")))
         {
-            EngineSettings.Add(new EngineSettingViewModel(engine.Id, engine.Name,
+            var item = new EngineSettingViewModel(engine.Id, engine.Name,
                 s.EngineExecutables.TryGetValue(engine.Id, out var path) ? path : string.Empty,
-                s.IsEngineEnabled(engine.Id), EngineNote(engine.Id)));
+                s.IsEngineEnabled(engine.Id), EngineNote(engine.Id));
+            item.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(EngineSettingViewModel.Enabled)) ApplyEngineSwitch(item);
+            };
+            EngineSettings.Add(item);
         }
         _isDarkTheme = s.Theme == AppTheme.Dark;
         OnPropertyChanged(nameof(IsDarkTheme));
