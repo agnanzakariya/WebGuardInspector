@@ -5,7 +5,8 @@
 .DESCRIPTION
   Gitleaks, OSV-Scanner and YARA-X ship inside the app (tools\), so they are not installed here.
   Everything is installed for the current user only (no administrator rights needed):
-    -Semgrep     Python 3 (winget, if missing) + "pip install --user semgrep"
+    -Semgrep     Python 3 (winget, if missing) + Semgrep in Azura's own Python environment
+                 (%LOCALAPPDATA%\WebGuardInspector\python\semgrep), isolated from other Python packages
     -ClamAV      ClamAV (winget Cisco.ClamAV, asks for administrator rights) + its signature database, kept by Azura in
                  %LOCALAPPDATA%\WebGuardInspector\clamav\db (about 110 MB)
     -ClaudeCode  Claude Code CLI via Anthropic's official installer (sign in afterwards with: claude, then /login)
@@ -95,8 +96,19 @@ if ($Semgrep) {
   }
   if ($python) {
     Write-Log "Using Python: $($python.Exe)"
-    & $python.Exe @($python.Prefix) -m pip install --user --upgrade --disable-pip-version-check semgrep
-    $results['Semgrep'] = $(if ($LASTEXITCODE -eq 0) { 'installed' } else { "failed (pip exit code $LASTEXITCODE)" })
+    # A separate environment: packages other programs install into the shared Python (e.g. a newer "mcp")
+    # must not break Semgrep, which pins its own versions.
+    $venv = Join-Path $env:LOCALAPPDATA 'WebGuardInspector\python\semgrep'
+    if (-not (Test-Path (Join-Path $venv 'Scripts\python.exe'))) {
+      & $python.Exe @($python.Prefix) -m venv $venv
+    }
+    $venvPython = Join-Path $venv 'Scripts\python.exe'
+    if (Test-Path $venvPython) {
+      & $venvPython -m pip install --upgrade --disable-pip-version-check semgrep
+      $results['Semgrep'] = $(if ($LASTEXITCODE -eq 0) { "installed in $venv" } else { "failed (pip exit code $LASTEXITCODE)" })
+    } else {
+      $results['Semgrep'] = 'failed: could not create the Python environment'
+    }
   } else {
     $results['Semgrep'] = 'skipped: Python is not available'
   }

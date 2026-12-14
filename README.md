@@ -1,4 +1,4 @@
-# Azura — WebGuard Inspector v1.2.1
+# Azura — WebGuard Inspector v1.2.2
 
 **Homepage:** <https://agnanzakariya.github.io/WebGuardInspector/> · **Unduh:** [rilis terbaru](https://github.com/agnanzakariya/WebGuardInspector/releases/latest)
 
@@ -381,6 +381,8 @@ masing-masing: Gitleaks (MIT), OSV-Scanner (Apache-2.0) dan YARA-X (BSD-3-Clause
 ClamAV (GPL-2.0), Semgrep, Claude Code, Obsidian dan LM Studio tidak dibundel; dipasang terpisah sesuai lisensinya.
 
 ## Changelog
+
+**1.2.2** — Semgrep dijalankan dari lingkungan Python milik Azura (`%LOCALAPPDATA%\WebGuardInspector\python\semgrep`), terpisah dari paket Python lain: paket seperti `mcp` 2.x yang dipasang program lain (mis. ComfyUI) tidak lagi membuat Semgrep gagal start. Azura mencari Semgrep di sana lebih dulu; Update dan Repair memakai Python lingkungan itu; `install-deps.ps1` memasang Semgrep ke lingkungan tersebut. `global.json` kini mengizinkan SDK .NET versi mayor yang lebih baru. 112 tests.
 
 **1.2.1** — Perbaikan instalasi rusak dari *Settings → Components*: engine yang tidak bisa start karena file yang dibutuhkan hilang atau rusak (mis. ClamAV tanpa `libcrypto-3-x64.dll`, kode 0xC0000135) ditandai *Needs repair* dengan tombol **Repair** yang memasang ulang sesuai cara pemasangannya (`winget install --force`, `pip install --force-reinstall`, atau unduh ulang alat bawaan dengan cek SHA-256); pemberitahuan saat start juga menyebutnya. Dialog sistem Windows "The code execution cannot proceed" tidak lagi muncul untuk program yang dijalankan Azura. 111 tests.
 

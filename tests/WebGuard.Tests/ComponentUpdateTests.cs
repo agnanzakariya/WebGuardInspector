@@ -217,6 +217,26 @@ public static class ComponentUpdateTests
         Assert.True(updater.Repaired == 1 && row.Message.Contains("reinstalled", StringComparison.Ordinal), "repair runs: " + row.Message);
     }
 
+    [Test]
+    public static async Task Semgrep_in_azuras_own_python_environment_is_updated_with_that_environment()
+    {
+        using var temp = new TempFolder();
+        var venv = Path.Combine(temp.Path, "WebGuardInspector", "python", "semgrep");
+        temp.Write(Path.Combine(venv, "pyvenv.cfg"), "home = C:\\Python313");
+        var python = temp.Write(Path.Combine(venv, "Scripts", "python.exe"), "x");
+        var semgrep = temp.Write(Path.Combine(venv, "Scripts", "semgrep.exe"), "x");
+        var runner = new FakeProcessRunner(_ => FakeProcessRunner.Ok("Successfully installed"));
+        var service = new ComponentUpdateService(new HttpClient(new Handler(Latest)), runner, Path.Combine(temp.Path, "tools"), () => null);
+
+        var state = (await service.CheckAsync([new("semgrep", "Semgrep CE", "1.183.0", semgrep)], CancellationToken.None)).Single();
+        Assert.True(state is { Source: ComponentSource.Pip, UpdateAvailable: true }, "pip source in the environment");
+        await service.UpdateAsync(state, null, CancellationToken.None);
+        Assert.True(runner.Requests[^1].ExecutablePath == python && !runner.Requests[^1].Arguments.Contains("--user"),
+            "the environment's own python, without --user: " + string.Join(' ', runner.Requests[^1].Arguments));
+        Assert.True(ExecutableLocator.DefaultSearchDirectories().First().EndsWith(Path.Combine("WebGuardInspector", "python", "semgrep", "Scripts"), StringComparison.OrdinalIgnoreCase),
+            "Azura's own environment is searched first");
+    }
+
     private sealed class RepairingUpdater : IComponentUpdater
     {
         public List<InstalledComponent> Seen { get; } = [];

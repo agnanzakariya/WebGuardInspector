@@ -25,8 +25,18 @@ public static class ExecutableLocator
         return null;
     }
 
+    /// <summary>
+    /// Azura's own Python environment for Semgrep (%LOCALAPPDATA%\WebGuardInspector\python\semgrep). Isolated, so
+    /// packages other programs add to the shared Python (e.g. a newer "mcp") cannot break Semgrep.
+    /// </summary>
+    public static string SemgrepEnvironment => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WebGuardInspector", "python", "semgrep");
+
     public static IEnumerable<string> DefaultSearchDirectories()
     {
+        // First: tools in Azura's own isolated environments win over copies in shared installations.
+        yield return Path.Combine(SemgrepEnvironment, "Scripts");
+
         // The persisted User/Machine PATH is read as well, so a tool installed while the app is running
         // (e.g. winget adds its package folder to the User PATH) is found without restarting.
         var paths = new List<string?> { Environment.GetEnvironmentVariable("PATH") };

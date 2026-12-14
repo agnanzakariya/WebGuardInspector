@@ -334,6 +334,9 @@ public sealed partial class ComponentUpdateService(HttpClient http, IExternalPro
     internal static (string Exe, string[] Prefix, bool User)? FindPythonFor(string semgrepPath)
     {
         var scripts = Path.GetDirectoryName(semgrepPath);
+        // A virtual environment (such as Azura's own for Semgrep) keeps python.exe next to the scripts.
+        if (scripts is not null && File.Exists(Path.Combine(scripts, "python.exe")) && File.Exists(Path.Combine(Path.GetDirectoryName(scripts)!, "pyvenv.cfg")))
+            return (Path.Combine(scripts, "python.exe"), [], false);
         var home = scripts is null ? null : Path.GetDirectoryName(scripts);
         if (home is null) return null;
         var inPlace = Path.Combine(home, "python.exe");
