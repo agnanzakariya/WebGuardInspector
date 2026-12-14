@@ -915,7 +915,8 @@ public sealed class SettingsViewModel : PageViewModel
             ClaudeModel = ClaudeModel.Length == 0 ? null : ClaudeModel,
             EngineExecutables = EngineSettings.Where(e => e.ExecutablePath.Length > 0)
                 .ToDictionary(e => e.Id, e => e.ExecutablePath, StringComparer.OrdinalIgnoreCase),
-            DisabledEngines = EngineSettings.Where(e => !e.Enabled).Select(e => e.Id).ToArray(),
+            DisabledEngines = EngineSettings.Where(e => !e.Enabled && !AppSettings.IsOptional(e.Id)).Select(e => e.Id).ToArray(),
+            EnabledOptionalEngines = EngineSettings.Where(e => e.Enabled && AppSettings.IsOptional(e.Id)).Select(e => e.Id).ToArray(),
         });
         LoadFrom(_settings.Current);
         SaveMessage = "Settings saved. They apply to the next scan.";
@@ -945,10 +946,19 @@ public sealed class SettingsViewModel : PageViewModel
         foreach (var engine in EngineSettings)
         {
             engine.ExecutablePath = string.Empty;
-            engine.Enabled = true;
+            engine.Enabled = !AppSettings.IsOptional(engine.Id);
         }
         SaveMessage = "Defaults restored. Press Save to apply.";
     }
+
+    private static string? EngineNote(string engineId) => engineId switch
+    {
+        "codeql" => "Optional, off by default. Slow: several minutes per language. Analyses C#, Java, JavaScript/TypeScript, Python and Ruby " +
+                    "without building the project. CodeQL is free for open-source code and research; private or commercial code needs a " +
+                    "GitHub Advanced Security licence.",
+        "devskim" => "Install with: dotnet tool install --global Microsoft.CST.DevSkim.CLI",
+        _ => null,
+    };
 
     private void LoadFrom(AppSettings s)
     {
@@ -976,7 +986,7 @@ public sealed class SettingsViewModel : PageViewModel
         {
             EngineSettings.Add(new EngineSettingViewModel(engine.Id, engine.Name,
                 s.EngineExecutables.TryGetValue(engine.Id, out var path) ? path : string.Empty,
-                !s.DisabledEngines.Contains(engine.Id, StringComparer.OrdinalIgnoreCase)));
+                s.IsEngineEnabled(engine.Id), EngineNote(engine.Id)));
         }
         _isDarkTheme = s.Theme == AppTheme.Dark;
         OnPropertyChanged(nameof(IsDarkTheme));

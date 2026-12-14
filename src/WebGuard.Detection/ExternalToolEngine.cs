@@ -98,8 +98,9 @@ public abstract partial class ExternalToolEngine : ISecurityEngine, IIncremental
     public async Task<EngineStatus> GetStatusAsync(CancellationToken cancellationToken)
     {
         var options = _options(Info.Id);
+        // A disabled engine still says where it is installed (Settings → Components), without running it.
         if (!options.Enabled)
-            return new EngineStatus(EngineAvailability.Disabled, null, null, options.DisabledReason ?? "Disabled in Settings.");
+            return new EngineStatus(EngineAvailability.Disabled, null, ResolveExecutable(options).Path, options.DisabledReason ?? "Disabled in Settings.");
 
         var (path, error) = ResolveExecutable(options);
         if (path is null)

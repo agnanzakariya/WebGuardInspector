@@ -22,6 +22,19 @@ public sealed record AppSettings
     /// <summary>Engine ids switched off by the user.</summary>
     public IReadOnlyList<string> DisabledEngines { get; init; } = [];
 
+    /// <summary>Optional engines (<see cref="OptionalEngines"/>) the user switched on; they are off otherwise.</summary>
+    public IReadOnlyList<string> EnabledOptionalEngines { get; init; } = [];
+
+    /// <summary>Engines that are off until the user switches them on: slow, or licensed for open-source code only.</summary>
+    public static IReadOnlyCollection<string> OptionalEngines { get; } = ["codeql"];
+
+    public static bool IsOptional(string engineId) => OptionalEngines.Contains(engineId, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Whether the user has the engine switched on (optional engines are off by default).</summary>
+    public bool IsEngineEnabled(string engineId) => IsOptional(engineId)
+        ? EnabledOptionalEngines.Contains(engineId, StringComparer.OrdinalIgnoreCase)
+        : !DisabledEngines.Contains(engineId, StringComparer.OrdinalIgnoreCase);
+
     /// <summary>External threat-intelligence lookups are opt-in. Never sends source code.</summary>
     public bool AllowExternalIntelligence { get; init; }
 
@@ -103,8 +116,10 @@ public sealed record AppSettings
     {
         var path = EngineExecutables.TryGetValue(engineId, out var p) && !string.IsNullOrWhiteSpace(p) ? p : null;
         var rules = EngineRulePaths.TryGetValue(engineId, out var r) ? r : [];
-        if (DisabledEngines.Contains(engineId, StringComparer.OrdinalIgnoreCase))
-            return new ExternalToolOptions(engineId, path, false, rules, "Disabled in Settings.");
+        if (!IsEngineEnabled(engineId))
+            return new ExternalToolOptions(engineId, path, false, rules, IsOptional(engineId)
+                ? "Optional deep analysis (slow). Switch it on in Settings → Engines."
+                : "Disabled in Settings.");
         if (!AllowExternalIntelligence && NetworkEngines.Contains(engineId, StringComparer.OrdinalIgnoreCase))
             return new ExternalToolOptions(engineId, path, false, rules,
                 "Sends package names/versions to OSV.dev. Allow external lookups in Settings → Privacy to enable.");

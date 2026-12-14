@@ -186,9 +186,15 @@ public sealed class LocalFolderScanner : ILocalScanner
                         .Where(f => inventory.Contains(NormalizePath(f.Location.RelativePath)) && !changedPaths.Contains(NormalizePath(f.Location.RelativePath)))
                         .Select(f => f with { Id = Guid.NewGuid() })
                         .ToArray();
-                    if (changed.Length == 0)
+                    var unchanged = changed.Length == 0 &&
+                                    (incremental!.IncrementalMode != IncrementalScanMode.WholeProjectWhenChanged || previous.Files.Count == readable.Length);
+                    if (unchanged)
                     {
                         (reused, partial, request) = (candidates, true, request with { Files = [] });
+                    }
+                    else if (incremental!.IncrementalMode == IncrementalScanMode.WholeProjectWhenChanged)
+                    {
+                        // Something changed: the whole project is analysed again (nothing reused).
                     }
                     else if (incremental!.IncrementalMode == IncrementalScanMode.ChangedFilesList)
                     {

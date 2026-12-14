@@ -106,6 +106,12 @@ public enum IncrementalScanMode
 
     /// <summary>Scans a whole folder; it is given a temporary copy that holds only the changed files.</summary>
     ChangedFilesFolder,
+
+    /// <summary>
+    /// Results depend on the whole project (data flow across files): skipped when no file was added, changed or removed,
+    /// otherwise the whole project is scanned again.
+    /// </summary>
+    WholeProjectWhenChanged,
 }
 
 /// <summary>

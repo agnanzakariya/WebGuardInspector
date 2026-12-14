@@ -13,6 +13,8 @@ public enum ComponentSource
     ClaudeUpdater,
     /// <summary>Signature database updated by Azura (ClamAV freshclam).</summary>
     SignatureUpdater,
+    /// <summary>A .NET global tool: "dotnet tool update --global".</summary>
+    DotnetTool,
     /// <summary>Installed some other way; updated by hand.</summary>
     Manual,
     /// <summary>Not installed.</summary>
@@ -36,7 +38,7 @@ public sealed record ComponentState(
     bool NeedsRepair = false)
 {
     /// <summary>A broken installation that Azura can reinstall the way it was installed.</summary>
-    public bool CanRepair => NeedsRepair && Source is ComponentSource.Bundled or ComponentSource.Winget or ComponentSource.Pip;
+    public bool CanRepair => NeedsRepair && Source is ComponentSource.Bundled or ComponentSource.Winget or ComponentSource.Pip or ComponentSource.DotnetTool;
 
     /// <summary>Update can be done from the app (not for manual installs or when the latest version is unknown).</summary>
     public bool CanUpdate => UpdateAvailable && Source is ComponentSource.Bundled or ComponentSource.Winget or ComponentSource.Pip

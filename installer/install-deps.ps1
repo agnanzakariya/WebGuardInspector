@@ -7,6 +7,10 @@
   Everything is installed for the current user only (no administrator rights needed):
     -Semgrep     Python 3 (winget, if missing) + Semgrep in Azura's own Python environment
                  (%LOCALAPPDATA%\WebGuardInspector\python\semgrep), isolated from other Python packages
+    -DevSkim     DevSkim (Microsoft, MIT) as a .NET global tool; the .NET SDK is installed with winget if missing
+    -CodeQL      CodeQL bundle (CLI + query packs, about 700 MB) from GitHub's codeql-action releases, SHA-256 checked,
+                 extracted to %LOCALAPPDATA%\WebGuardInspector\codeql. CodeQL is free for open-source code and academic
+                 research; analysing private or commercial code needs a GitHub Advanced Security licence.
     -ClamAV      ClamAV (winget Cisco.ClamAV, asks for administrator rights) + its signature database, kept by Azura in
                  %LOCALAPPDATA%\WebGuardInspector\clamav\db (about 110 MB)
     -ClaudeCode  Claude Code CLI via Anthropic's official installer (sign in afterwards with: claude, then /login)
@@ -19,6 +23,8 @@
 [CmdletBinding()]
 param(
   [switch]$Semgrep,
+  [switch]$DevSkim,
+  [switch]$CodeQL,
   [switch]$ClamAV,
   [switch]$ClaudeCode,
   [switch]$Obsidian,
@@ -113,6 +119,53 @@ if ($Semgrep) {
     $results['Semgrep'] = 'skipped: Python is not available'
   }
   Write-Log "Semgrep: $($results['Semgrep'])"
+}
+
+if ($DevSkim) {
+  Write-Step 'DevSkim (security linter)'
+  $dotnet = Get-Command dotnet -ErrorAction SilentlyContinue
+  $sdks = if ($dotnet) { & $dotnet.Source --list-sdks 2>$null | Out-String } else { '' }
+  if (-not $sdks.Trim()) {
+    Write-Log 'No .NET SDK found (needed for "dotnet tool install").'
+    if (Install-WingetPackage 'Microsoft.DotNet.SDK.10' '.NET SDK 10') { $dotnet = Get-Command dotnet -ErrorAction SilentlyContinue }
+  }
+  if ($dotnet) {
+    $listed = & $dotnet.Source tool list --global 2>$null | Out-String
+    $verb = if ($listed -match 'microsoft\.cst\.devskim\.cli') { 'update' } else { 'install' }
+    & $dotnet.Source tool $verb --global Microsoft.CST.DevSkim.CLI
+    $results['DevSkim'] = $(if ($LASTEXITCODE -eq 0) { "$(if ($verb -eq 'update') { 'updated' } else { 'installed' }) (dotnet tool)" } else { "failed (dotnet tool exit code $LASTEXITCODE)" })
+  } else {
+    $results['DevSkim'] = 'skipped: .NET SDK is not available'
+  }
+  Write-Log "DevSkim: $($results['DevSkim'])"
+}
+
+if ($CodeQL) {
+  Write-Step 'CodeQL (optional deep analysis)'
+  Write-Log 'CodeQL is free for open-source code and academic research; private or commercial code needs a GitHub Advanced Security licence.'
+  $codeqlHome = Join-Path $env:LOCALAPPDATA 'WebGuardInspector\codeql'
+  $archive = Join-Path $env:TEMP 'codeql-bundle-win64.tar.gz'
+  $base = 'https://github.com/github/codeql-action/releases/latest/download'
+  try {
+    $ProgressPreference = 'SilentlyContinue'   # the progress bar makes Invoke-WebRequest many times slower
+    Write-Log 'Downloading codeql-bundle-win64.tar.gz (about 700 MB)...'
+    Invoke-WebRequest -Uri "$base/codeql-bundle-win64.tar.gz.checksum.txt" -OutFile "$archive.checksum.txt" -UseBasicParsing
+    Invoke-WebRequest -Uri "$base/codeql-bundle-win64.tar.gz" -OutFile $archive -UseBasicParsing
+    $expected = ((Get-Content "$archive.checksum.txt" -Raw).Trim() -split '\s+')[0].ToLowerInvariant()
+    $actual = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($expected -ne $actual) { throw "SHA-256 mismatch (expected $expected, got $actual)" }
+    Write-Log 'Checksum OK. Extracting (a few minutes)...'
+    if (Test-Path (Join-Path $codeqlHome 'codeql')) { Remove-Item (Join-Path $codeqlHome 'codeql') -Recurse -Force }
+    New-Item -ItemType Directory -Force -Path $codeqlHome | Out-Null
+    & tar.exe -xzf $archive -C $codeqlHome
+    if ($LASTEXITCODE -ne 0) { throw "tar exit code $LASTEXITCODE" }
+    $results['CodeQL'] = "installed in $codeqlHome\codeql (switch it on in Settings > Engines)"
+  } catch {
+    $results['CodeQL'] = "failed: $($_.Exception.Message)"
+  } finally {
+    Remove-Item $archive, "$archive.checksum.txt" -Force -ErrorAction SilentlyContinue
+  }
+  Write-Log "CodeQL: $($results['CodeQL'])"
 }
 
 if ($ClamAV) {

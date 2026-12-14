@@ -57,6 +57,31 @@ public static class SecondBrainFirstTests
     }
 
     [Test]
+    public static async Task Whole_project_engines_are_skipped_only_while_nothing_changed()
+    {
+        using var project = new TempFolder();
+        using var cacheDir = new TempFolder();
+        for (var i = 1; i <= 3; i++) project.Write($"src/f{i}.php", i == 2 ? "<?php BAD();" : "<?php ok();");
+        var engine = new MarkerEngine("codeql-like", IncrementalScanMode.WholeProjectWhenChanged);
+        var scanner = new LocalFolderScanner([engine], resultCache: new FileScanResultCacheStore(cacheDir.Path));
+
+        await scanner.ScanAsync(project.Path, ScanOptions.Default, null, CancellationToken.None);
+        var second = await scanner.ScanAsync(project.Path, ScanOptions.Default, null, CancellationToken.None);
+        Assert.Equal(1, engine.Runs, "nothing changed: not run again");
+        Assert.Equal(1, second.Findings.Count, "finding reused");
+
+        project.Write("src/f3.php", "<?php ok(); // edited");
+        await scanner.ScanAsync(project.Path, ScanOptions.Default, null, CancellationToken.None);
+        Assert.Equal(2, engine.Runs, "a change: run again");
+        Assert.Equal(3, engine.LastSeen.Count, "on the whole project, not only the changed file");
+        Assert.Equal(project.Path, engine.LastRoot, "in the real folder");
+
+        System.IO.File.Delete(Path.Combine(project.Path, "src", "f1.php"));
+        await scanner.ScanAsync(project.Path, ScanOptions.Default, null, CancellationToken.None);
+        Assert.Equal(3, engine.Runs, "a removed file also counts as a change");
+    }
+
+    [Test]
     public static async Task Confirmed_files_are_recognised_anywhere_and_verdicts_follow_identical_files()
     {
         using var vault = new TempFolder();

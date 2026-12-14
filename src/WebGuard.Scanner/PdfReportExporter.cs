@@ -116,10 +116,7 @@ public sealed class PdfReportExporter(TimeZoneInfo? timeZone = null, TimeProvide
             var number = 0;
             pdf.Table(
                 [new("#", 24), new("Severity", 52), new("Status", 62), new("Issue", 0), new("Location", 140), new("Engine", 58)],
-                report.Findings
-                    .OrderByDescending(f => f.Severity)
-                    .ThenBy(f => f.Location.RelativePath, StringComparer.OrdinalIgnoreCase)
-                    .ThenBy(f => f.Location.StartLine)
+                OrderFindings(report.Findings)
                     .Select(f => (IReadOnlyList<PdfCell>)
                     [
                         new((++number).ToString(CultureInfo.InvariantCulture), PdfColor.Gray),
@@ -144,7 +141,7 @@ public sealed class PdfReportExporter(TimeZoneInfo? timeZone = null, TimeProvide
                 [
                     new(Local(a.AtUtc, "dd MMM HH:mm:ss"), PdfColor.Gray),
                     new(Label(a.Kind), KindColor(a.Kind), PdfFont.Bold),
-                    new(a.Summary + (a.Sections is { Count: > 0 } ? "  (details below)" : string.Empty),
+                    new(a.Summary + (a.Sections is { Count: > 0 } ? "  (full result in the details)" : string.Empty),
                         Note: string.Join(" · ", new[] { a.Location, a.Detail }.Where(s => !string.IsNullOrWhiteSpace(s)))),
                 ]), maxLinesPerCell: 5);
         }
@@ -153,59 +150,179 @@ public sealed class PdfReportExporter(TimeZoneInfo? timeZone = null, TimeProvide
         return pdf;
     }
 
+    /// <summary>Findings described in full; a larger scan lists the rest only in the table (the JSON export has everything).</summary>
+    public const int MaxDetailedFindings = 400;
+
     /// <summary>
-    /// Full results in the order they happened: every AI analysis (summary, why it matters, proposed remediation) and every
-    /// fix (explanation, diff, backup, command), with the finding and the scanner's own remediation advice.
+    /// One block per finding, numbered as in the findings table: what was found, the evidence (redacted), references, the
+    /// recommended remediation, where the remediation stands, and every AI analysis and fix recorded for it in full.
+    /// Activities with results that belong to no finding of the report follow at the end.
     /// </summary>
     private void AddDetails(PdfDocumentBuilder pdf, ScanReport report, IReadOnlyList<SessionActivity> activities)
     {
-        var detailed = activities.Where(a => a.Sections is { Count: > 0 }).OrderBy(a => a.AtUtc).ToList();
-        if (detailed.Count == 0) return;
-        var findings = report.Findings.GroupBy(f => f.Fingerprint, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
-        var advised = new HashSet<string>(StringComparer.Ordinal);
+        var ordered = OrderFindings(report.Findings);
+        var byFinding = activities.Where(a => a.Fingerprint is not null)
+            .GroupBy(a => a.Fingerprint!, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.OrderBy(a => a.AtUtc).ToList(), StringComparer.Ordinal);
 
-        pdf.NewPage();
-        pdf.Heading(string.Create(CultureInfo.InvariantCulture, $"AI analyses and remediation ({detailed.Count})"));
-        pdf.Paragraph("Full results of the AI analyses and fixes in this session, in the order they happened. AI output is a hypothesis; " +
-                      "only changes listed as \"Fix applied\" were written to the project. Diffs show the changed lines with secrets redacted.",
-            8, PdfColor.Gray);
-
-        foreach (var a in detailed)
+        if (ordered.Count > 0)
         {
-            var finding = a.Fingerprint is not null && findings.TryGetValue(a.Fingerprint, out var f) ? f : null;
-            var meta = string.Join(" · ", new[]
+            // Findings beyond the limit are still described when something was done with them.
+            var detailed = ordered.Select((f, i) => (Finding: f, Number: i + 1))
+                .Where(x => x.Number <= MaxDetailedFindings || byFinding.ContainsKey(x.Finding.Fingerprint))
+                .ToList();
+            pdf.NewPage();
+            pdf.Heading(string.Create(CultureInfo.InvariantCulture, $"Finding details and remediation ({detailed.Count})"));
+            pdf.Paragraph("Each finding as numbered in the findings table: what the engine found, the redacted evidence, references, the recommended " +
+                          "remediation and what was done about it in this session, including the full AI analyses and fixes. AI output is a hypothesis; " +
+                          "only changes listed as \"Fix applied\" were written to the project.", 8, PdfColor.Gray);
+            if (detailed.Count < ordered.Count)
             {
-                Local(a.AtUtc),
-                finding is null ? a.Location : $"{finding.Severity} · {finding.EngineId} / {finding.RuleId} · {finding.Location}",
-                a.Detail,
-            }.Where(s => !string.IsNullOrWhiteSpace(s)));
-            pdf.EntryHeader(Label(a.Kind), KindColor(a.Kind) == PdfColor.Black ? PdfColor.FromHex("#475569") : KindColor(a.Kind), a.Summary, meta);
+                pdf.Paragraph(string.Create(CultureInfo.InvariantCulture,
+                    $"{ordered.Count - detailed.Count} lower-ranked finding(s) without recorded activity are listed only in the findings table; the JSON export contains all of them."),
+                    8, PdfColor.Gray);
+            }
+            foreach (var (finding, number) in detailed)
+                AddFinding(pdf, finding, number, byFinding.TryGetValue(finding.Fingerprint, out var list) ? list : []);
+        }
 
-            // The scanner's advice once per finding, next to the first AI result for it.
-            if (finding is { Remediation: { Length: > 0 } advice } && advised.Add(finding.Fingerprint))
-            {
-                pdf.Label("Scanner remediation");
-                pdf.Paragraph(SourceRedactor.Redact(advice), 8.5, indent: 8);
-            }
-            foreach (var section in a.Sections!)
-            {
-                pdf.Label(section.Title);
-                switch (section.Style)
-                {
-                    case ActivitySectionStyle.Diff:
-                        pdf.CodeBlock(section.Text, diff: true);
-                        break;
-                    case ActivitySectionStyle.Code:
-                        pdf.CodeBlock(section.Text);
-                        break;
-                    default:
-                        pdf.Paragraph(section.Text, 8.5, indent: 8);
-                        break;
-                }
-            }
+        var known = report.Findings.Select(f => f.Fingerprint).ToHashSet(StringComparer.Ordinal);
+        var other = activities.Where(a => a.Sections is { Count: > 0 } && (a.Fingerprint is null || !known.Contains(a.Fingerprint))).OrderBy(a => a.AtUtc).ToList();
+        if (other.Count == 0) return;
+        pdf.Heading(string.Create(CultureInfo.InvariantCulture, $"Other AI results ({other.Count})"));
+        foreach (var a in other)
+        {
+            pdf.EntryHeader(Label(a.Kind), TagColor(a.Kind), a.Summary,
+                string.Join(" · ", new[] { Local(a.AtUtc), a.Location, a.Detail }.Where(s => !string.IsNullOrWhiteSpace(s))));
+            AddSections(pdf, a);
             pdf.Divider();
         }
     }
+
+    private void AddFinding(PdfDocumentBuilder pdf, SecurityFinding f, int number, List<SessionActivity> history)
+    {
+        var meta = string.Join(" · ", new[]
+        {
+            f.Location.ToString(),
+            $"{f.EngineId} / {f.RuleId}",
+            Spaced(f.Category.ToString()),
+            $"{f.Confidence} confidence",
+            "status " + f.Status,
+        });
+        pdf.EntryHeader(f.Severity.ToString(), SeverityColor(f.Severity), string.Create(CultureInfo.InvariantCulture, $"#{number}  {SourceRedactor.Redact(f.Title)}"), meta);
+
+        if (!string.IsNullOrWhiteSpace(f.Description) && !string.Equals(f.Description.Trim(), f.Title.Trim(), StringComparison.Ordinal))
+        {
+            pdf.Label("What was found");
+            pdf.Paragraph(SourceRedactor.Redact(f.Description), 8.5, indent: 8);
+        }
+
+        foreach (var e in f.Evidence.Take(5))
+        {
+            pdf.Label("Evidence · " + e.Summary);
+            if (!string.IsNullOrWhiteSpace(e.RedactedSnippet)) pdf.CodeBlock(SourceRedactor.Redact(e.RedactedSnippet), maxLines: 30);
+        }
+
+        var references = f.CweIds.Concat(f.AdvisoryIds).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        if (references.Length > 0)
+        {
+            pdf.Label("References");
+            pdf.Paragraph(string.Join(", ", references), 8.5, indent: 8);
+        }
+
+        var (advice, fromScanner) = string.IsNullOrWhiteSpace(f.Remediation) ? (GeneralGuidance(f.Category), false) : (f.Remediation, true);
+        pdf.Label(fromScanner ? "Recommended remediation" : "Recommended remediation (general guidance)");
+        pdf.Paragraph(SourceRedactor.Redact(advice), 8.5, indent: 8);
+
+        pdf.Label("Remediation status");
+        pdf.Paragraph(RemediationStatus(f, history), 8.5, StatusColor(f, history), PdfFont.Bold, indent: 8);
+
+        foreach (var a in history.Where(a => a.Sections is { Count: > 0 }))
+        {
+            pdf.Paragraph($"{Label(a.Kind)} · {Local(a.AtUtc)} · {a.Summary}" + (string.IsNullOrWhiteSpace(a.Detail) ? string.Empty : " · " + a.Detail),
+                8.5, TagColor(a.Kind), PdfFont.Bold, indent: 8);
+            AddSections(pdf, a);
+        }
+        pdf.Divider();
+    }
+
+    private static void AddSections(PdfDocumentBuilder pdf, SessionActivity a)
+    {
+        foreach (var section in a.Sections ?? [])
+        {
+            pdf.Label(section.Title, indent: 16);
+            switch (section.Style)
+            {
+                case ActivitySectionStyle.Diff:
+                    pdf.CodeBlock(section.Text, diff: true, indent: 16);
+                    break;
+                case ActivitySectionStyle.Code:
+                    pdf.CodeBlock(section.Text, indent: 16);
+                    break;
+                default:
+                    pdf.Paragraph(section.Text, 8.5, indent: 16);
+                    break;
+            }
+        }
+    }
+
+    /// <summary>Where the remediation of a finding stands, from its verdict and the fixes recorded in this session.</summary>
+    private string RemediationStatus(SecurityFinding f, List<SessionActivity> history)
+    {
+        var lastFix = history.LastOrDefault(a => a.Kind is SessionActivityKind.FixApplied or SessionActivityKind.FixUndone);
+        var proposals = history.Count(a => a.Kind == SessionActivityKind.FixProposed);
+        var analyses = history.Count(a => a.Kind == SessionActivityKind.AiAnalysis);
+        var parts = new List<string>();
+        if (lastFix?.Kind == SessionActivityKind.FixApplied) parts.Add($"Fix applied on {Local(lastFix.AtUtc)}; scan again to confirm the finding is gone.");
+        else if (lastFix?.Kind == SessionActivityKind.FixUndone) parts.Add($"A fix was applied and then undone on {Local(lastFix.AtUtc)}; the original code is back.");
+        else if (proposals > 0) parts.Add($"{proposals} fix proposal(s) recorded, none applied.");
+        if (analyses > 0) parts.Add($"{analyses} AI analysis(es) recorded.");
+        parts.Add(f.Status switch
+        {
+            ValidationStatus.Fixed => "Verdict: Fixed.",
+            ValidationStatus.FalsePositive => "Verdict: false positive, no change needed.",
+            ValidationStatus.AcceptedRisk => "Verdict: risk accepted, no change planned.",
+            ValidationStatus.Confirmed => "Verdict: confirmed, remediation needed.",
+            ValidationStatus.NeedsReview => "Verdict: needs review.",
+            _ => "Not reviewed yet.",
+        });
+        if (history.LastOrDefault(a => a.Kind == SessionActivityKind.Verdict && !string.IsNullOrWhiteSpace(a.Detail)) is { } note)
+            parts.Add("Reviewer note: " + note.Detail);
+        return string.Join(" ", parts);
+    }
+
+    private static PdfColor StatusColor(SecurityFinding f, List<SessionActivity> history) =>
+        f.Status is ValidationStatus.Fixed or ValidationStatus.FalsePositive or ValidationStatus.AcceptedRisk ||
+        history.LastOrDefault(a => a.Kind is SessionActivityKind.FixApplied or SessionActivityKind.FixUndone)?.Kind == SessionActivityKind.FixApplied
+            ? PdfColor.FromHex("#15803D")
+            : f.Status == ValidationStatus.Confirmed ? SeverityColor(Severity.High) : PdfColor.Black;
+
+    /// <summary>Advice by kind of finding when the engine gave none.</summary>
+    public static string GeneralGuidance(FindingCategory category) => category switch
+    {
+        FindingCategory.Secret =>
+            "Remove the secret from the code and its history, revoke and rotate it at the provider, and load it at run time from an environment variable or a secret store.",
+        FindingCategory.VulnerableDependency =>
+            "Upgrade the package to a version that fixes the advisory (update the manifest, then regenerate the lockfile), or remove it if it is not needed.",
+        FindingCategory.Malware =>
+            "Do not open or run the file. Quarantine or delete it, restore the project from a trusted source, find out how it got there, and check the servers that ran it.",
+        FindingCategory.SuspiciousPattern =>
+            "Review the flagged code. Remove it when it is obfuscated, downloads or evaluates code, or was added by an unknown party; otherwise mark it as a false positive.",
+        FindingCategory.Configuration =>
+            "Change the configuration to a secure value (for example enable TLS verification, disable debug output, restrict access) and keep the setting out of production builds.",
+        _ =>
+            "Validate and encode untrusted input at the point where it is used, prefer safe APIs (parameterised queries, escaping, allow-lists), and apply the fix the rule describes.",
+    };
+
+    private static List<SecurityFinding> OrderFindings(IEnumerable<SecurityFinding> findings) => findings
+        .OrderByDescending(f => f.Severity)
+        .ThenBy(f => f.Location.RelativePath, StringComparer.OrdinalIgnoreCase)
+        .ThenBy(f => f.Location.StartLine)
+        .ToList();
+
+    private static PdfColor TagColor(SessionActivityKind kind) => KindColor(kind) == PdfColor.Black ? PdfColor.FromHex("#475569") : KindColor(kind);
+
+    private static string Spaced(string name) => System.Text.RegularExpressions.Regex.Replace(name, "(?<=[a-z])(?=[A-Z])", " ");
 
     private static string? Refs(SecurityFinding f)
     {

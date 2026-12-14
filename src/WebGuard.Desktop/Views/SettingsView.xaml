@@ -340,7 +340,7 @@
             </ItemsControl.ItemTemplate>
           </ItemsControl>
           <TextBlock Style="{StaticResource Text.Caption}" TextWrapping="Wrap" Margin="0,2,0,0"
-                     Text="Each tool is updated the way it was installed: bundled tools from their official GitHub release (SHA-256 checked), winget packages with winget, Semgrep with pip, Claude Code with claude update."/>
+                     Text="Each tool is updated the way it was installed: bundled tools from their official GitHub release (SHA-256 checked), winget packages with winget, Semgrep with pip, DevSkim with dotnet tool, Claude Code with claude update. CodeQL is updated by hand (download the newer bundle)."/>
         </StackPanel>
       </Border>
 
@@ -356,6 +356,8 @@
               <DataTemplate>
                 <StackPanel Margin="0,0,0,10">
                   <CheckBox Style="{StaticResource ToggleSwitch}" IsChecked="{Binding Enabled, Mode=TwoWay}" Content="{Binding Name}"/>
+                  <TextBlock Text="{Binding Note}" Style="{StaticResource Text.Caption}" TextWrapping="Wrap" Margin="0,4,0,0"
+                             Visibility="{Binding HasNote, Converter={StaticResource BoolToVisibility}}"/>
                   <TextBox Text="{Binding ExecutablePath, UpdateSourceTrigger=PropertyChanged}" FontFamily="{StaticResource Font.Code}" Margin="0,6,0,0"
                            Tag="Auto-detect" AutomationProperties.Name="{Binding Name, StringFormat='{}{0} executable path'}"/>
                 </StackPanel>

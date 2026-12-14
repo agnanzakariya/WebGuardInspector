@@ -105,7 +105,7 @@ public sealed class EngineRunViewModel(EngineRunSummary run)
 }
 
 /// <summary>Editable engine configuration row on the Settings page.</summary>
-public sealed class EngineSettingViewModel(string id, string name, string executablePath, bool enabled) : ObservableObject
+public sealed class EngineSettingViewModel(string id, string name, string executablePath, bool enabled, string? note = null) : ObservableObject
 {
     private string _executablePath = executablePath;
     private bool _enabled = enabled;
@@ -114,6 +114,11 @@ public sealed class EngineSettingViewModel(string id, string name, string execut
     public string Name { get; } = name;
     public string ExecutablePath { get => _executablePath; set => SetProperty(ref _executablePath, value?.Trim().Trim('"') ?? string.Empty); }
     public bool Enabled { get => _enabled; set => SetProperty(ref _enabled, value); }
+
+    /// <summary>Shown under the switch, e.g. why an optional engine is off by default.</summary>
+    public string? Note { get; } = note;
+
+    public bool HasNote => !string.IsNullOrEmpty(Note);
 }
 
 public sealed class VulnerabilityRowViewModel(WebGuard.Core.Intelligence.VulnerabilityRecord record)

@@ -32,10 +32,16 @@ public static class ExecutableLocator
     public static string SemgrepEnvironment => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WebGuardInspector", "python", "semgrep");
 
+    /// <summary>Where Azura looks for the CodeQL bundle (extracted, it holds codeql\codeql.exe and the query packs).</summary>
+    public static string CodeQlHome => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WebGuardInspector", "codeql");
+
     public static IEnumerable<string> DefaultSearchDirectories()
     {
         // First: tools in Azura's own isolated environments win over copies in shared installations.
         yield return Path.Combine(SemgrepEnvironment, "Scripts");
+        yield return Path.Combine(CodeQlHome, "codeql");
+        yield return CodeQlHome;
 
         // The persisted User/Machine PATH is read as well, so a tool installed while the app is running
         // (e.g. winget adds its package folder to the User PATH) is found without restarting.
@@ -59,6 +65,7 @@ public static class ExecutableLocator
         yield return Path.Combine(home, "go", "bin");
         yield return Path.Combine(home, ".cargo", "bin");
         yield return Path.Combine(home, ".local", "bin");
+        yield return Path.Combine(home, ".dotnet", "tools");   // .NET global tools (DevSkim)
 
         // "pip install --user" (e.g. Semgrep) puts scripts under %APPDATA%\Python\PythonXY\Scripts, which is often not on PATH.
         var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);

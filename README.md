@@ -1,4 +1,4 @@
-# Azura — WebGuard Inspector v1.2.2
+# Azura — WebGuard Inspector v1.3.0
 
 **Homepage:** <https://agnanzakariya.github.io/WebGuardInspector/> · **Unduh:** [rilis terbaru](https://github.com/agnanzakariya/WebGuardInspector/releases/latest)
 
@@ -6,7 +6,7 @@
 ikon aplikasi `src/WebGuard.Desktop/Assets/azura.ico` (16–256 px).
 
 Aplikasi desktop Windows (WPF, .NET 10) untuk inspeksi keamanan source code secara lokal.
-Setelah inventory + SHA-256, aplikasi menjalankan engine deteksi (Semgrep, Gitleaks, OSV-Scanner, YARA-X) dan lookup
+Setelah inventory + SHA-256, aplikasi menjalankan engine deteksi (Semgrep, Gitleaks, OSV-Scanner, YARA-X, ClamAV, DevSkim, dan CodeQL opsional) dan lookup
 threat intelligence (OSV.dev, CISA KEV, MalwareBazaar, ThreatFox), lalu menampilkan hasilnya di halaman Findings (Phase 2).
 Phase 3 menambahkan AI Analyst dengan model lokal dan server **MCP** lokal untuk agen AI (Claude Code, LM Studio, Cursor, …).
 v0.5 menambahkan **Phase 4 — Second Brain**: setiap scan (termasuk yang aman), temuan, analisis AI dan keputusan validasi
@@ -50,6 +50,7 @@ Alur proses bisnis lengkap (flowchart, tahapan, aturan, peran): [docs/business-p
 | Dark theme default + Light theme, title bar Windows 11 ikut tema | Implemented |
 | Settings tersimpan di `%LOCALAPPDATA%\WebGuardInspector\settings.json` | Implemented |
 | Engine Semgrep (SAST, rule lokal, `--metrics=off`), Gitleaks (secret, `--redact`), OSV-Scanner (dependency), YARA-X (signature) | Implemented (Phase 2) |
+| DevSkim (linter keamanan Microsoft, banyak bahasa) dan CodeQL opsional (analisis aliran data) lewat pembaca **SARIF** bersama | Implemented (1.3.0) |
 | `ExternalProcessRunner`: path absolut .exe saja, tanpa shell, timeout, batas output; cancel/timeout menghentikan semua proses turunan (Windows Job Object) | Implemented (Phase 2) |
 | Rule bawaan `rules\semgrep` dan `rules\yara`; rule kustom lewat `EngineRulePaths` di settings.json | Implemented (Phase 2) |
 | Finding di luar inventory (folder dikecualikan, path keluar root) dibuang; dedupe per fingerprint | Implemented (Phase 2) |
@@ -75,7 +76,8 @@ Unduh/jalankan `Azura-WebGuard-Inspector-Setup-<versi>.exe` (~70 MB). Installer:
   `%LOCALAPPDATA%\Programs\Azura WebGuard Inspector` tanpa hak administrator (dialog Setup juga menawarkan *all users*);
 - menyertakan **Gitleaks, OSV-Scanner dan YARA-X** (`tools\`, lisensi di `tools\licenses`) sehingga langsung jalan offline;
 - menawarkan centang untuk memasang secara online: **Semgrep** (Python 3 via winget bila belum ada, lalu `pip install --user
-  semgrep`; tercentang default), **Claude Code CLI**, **Obsidian**, **LM Studio**. Prosesnya tampil di jendela konsol dan
+  semgrep`; tercentang default), **DevSkim** (`dotnet tool`, memasang .NET SDK bila belum ada; tercentang default),
+  **CodeQL** (opsional, ±700 MB, tidak tercentang), **Claude Code CLI**, **Obsidian**, **LM Studio**. Prosesnya tampil di jendela konsol dan
   dicatat di `%LOCALAPPDATA%\WebGuardInspector\logs\install-deps.log`; bisa diulang lewat Start Menu →
   *Install or repair dependencies*;
 - membuat shortcut Start Menu (dan Desktop bila dipilih) serta uninstaller di Apps & Features. Uninstall tidak menghapus
@@ -106,8 +108,8 @@ Wizard bisa diulang dari **Settings → Run setup wizard**.
 
 ### Components (Settings)
 
-Kartu **Components** menampilkan versi terpasang dan versi terbaru Semgrep, Gitleaks, OSV-Scanner, YARA-X, ClamAV (beserta database signature-nya) dan Claude Code
-(versi terbaru dari GitHub Releases, PyPI dan npm; hanya metadata publik yang diminta). Setiap komponen di-update sesuai
+Kartu **Components** menampilkan versi terpasang dan versi terbaru Semgrep, Gitleaks, OSV-Scanner, YARA-X, ClamAV (beserta database signature-nya), DevSkim, CodeQL dan Claude Code
+(versi terbaru dari GitHub Releases, PyPI, NuGet dan npm; hanya metadata publik yang diminta). Setiap komponen di-update sesuai
 cara pemasangannya, sehingga yang diperbarui selalu salinan yang benar-benar dipakai Azura:
 
 | Sumber | Cara update |
@@ -117,6 +119,8 @@ cara pemasangannya, sehingga yang diperbarui selalu salinan yang benar-benar dip
 | pip (Semgrep) | `python -m pip install --upgrade semgrep` dengan Python pemilik `semgrep.exe` |
 | ClamAV | `winget upgrade --id Cisco.ClamAV` (MSI di Program Files; minta hak admin) |
 | ClamAV signatures | freshclam dengan konfigurasi Azura; diperbarui otomatis saat start bila lebih dari sehari, unduhan pertama (~110 MB) lewat tombol Update |
+| DevSkim | `dotnet tool update --global Microsoft.CST.DevSkim.CLI` (Repair: uninstall lalu install ulang) |
+| CodeQL | Manual: unduh bundle terbaru dan ekstrak ke `%LOCALAPPDATA%\WebGuardInspector\codeql` (atau jalankan `install-deps.ps1 -CodeQL`) |
 | Claude Code | `claude update` |
 | Lainnya | Ditandai *installed manually*; update dengan cara Anda memasangnya |
 
@@ -193,7 +197,8 @@ dan *Dependency manifests*.
 src/
   WebGuard.Core          Domain model + semua kontrak (Scanning, Findings, Detection, Intelligence, AI, Knowledge, Reporting)
   WebGuard.Scanner       LocalFolderScanner, JsonReportExporter, InMemoryScanHistoryStore
-  WebGuard.Detection     SemgrepEngine, GitleaksEngine, OsvScannerEngine, YaraXEngine + rule bawaan
+  WebGuard.Detection     SemgrepEngine, GitleaksEngine, OsvScannerEngine, YaraXEngine, ClamAvEngine, DevSkimEngine,
+                         CodeQlEngine, SarifReader + rule bawaan
   WebGuard.Intelligence  OSV.dev, CISA KEV, MalwareBazaar, ThreatFox, cache intelligence
   WebGuard.AI            LocalAiSecurityAnalyst, LocalEmbeddingService, OpenAiCompatibleClient, StdioMcpServerHost, ClaudeCodeFixer
   WebGuard.Mcp           Server MCP stdio (WebGuard.Mcp.exe): McpServer, McpToolset, McpAuditLog
@@ -220,6 +225,8 @@ Install engine yang diinginkan; aplikasi mendeteksi .exe otomatis dari PATH, Win
 | OSV-Scanner | `winget install Google.OSVScanner` | Mengirim nama/versi package ke OSV.dev, jadi hanya aktif bila *external lookups* diizinkan |
 | YARA-X | `winget install VirusTotal.YARA-X` | Rule bawaan di `rules\yara` (web shell, loader obfuscated, downloader, obfuscation PHP) |
 | ClamAV | `winget install Cisco.ClamAV` (atau centang di Setup) | Antivirus Cisco Talos atas semua file hasil inventory: clamd sementara (127.0.0.1, port acak, DB dimuat sekali) dengan satu klien `clamdscan` per inti CPU (maks. 8), fallback ke `clamscan`. Database signature dikelola Azura di `%LOCALAPPDATA%\WebGuardInspector\clamav\db` (freshclam, tanpa admin) |
+| DevSkim | `dotnet tool install --global Microsoft.CST.DevSkim.CLI` (atau centang di Setup) | Linter keamanan Microsoft (MIT) untuk C#, JS/TS, Python, PHP, Java, C/C++ dan lainnya: kripto lemah, fungsi berbahaya, dll. Output SARIF; Azura membaca baris kode dari file (teredaksi), saran pengganti dan tautan panduan menjadi remediasi |
+| CodeQL (opsional) | Ekstrak `codeql-bundle-win64.tar.gz` ke `%LOCALAPPDATA%\WebGuardInspector\codeql` (atau `install-deps.ps1 -CodeQL`), lalu nyalakan di *Settings → Engines* | Analisis aliran data lintas fungsi/file untuk C#, Java, JavaScript/TypeScript, Python dan Ruby dengan `--build-mode=none`. CodeQL hanya diberi **salinan berisi file source** (tanpa `.csproj`, `.sln`, `nuget.config`, `pom.xml`, `gradlew`, …), sehingga tidak ada restore/build/skrip proyek yang berjalan. C/C++, Go, Kotlin dan Swift dilewati karena butuh build. Lambat (beberapa menit per bahasa); dilewati bila tidak ada file yang berubah. **Lisensi:** gratis untuk kode open source dan riset; kode privat/komersial butuh lisensi GitHub Advanced Security; tidak dibundel |
 | MalwareBazaar + ThreatFox | Auth-Key gratis dari auth.abuse.ch (satu key untuk keduanya) | Hanya SHA-256 file executable/arsip/script, maks. 200 per scan |
 | CISA KEV | Tidak perlu install | Katalog publik diunduh (tanpa data proyek), cache 24 jam; menandai finding OSV-Scanner |
 
@@ -378,9 +385,12 @@ Lalu buka halaman **Fixing** (di bawah Findings) setelah scan: **Fix with Claude
 
 Azura WebGuard Inspector dirilis di bawah [lisensi MIT](LICENSE). Tool pihak ketiga yang dibundel memakai lisensinya
 masing-masing: Gitleaks (MIT), OSV-Scanner (Apache-2.0) dan YARA-X (BSD-3-Clause), lihat `installer/licenses/`.
-ClamAV (GPL-2.0), Semgrep, Claude Code, Obsidian dan LM Studio tidak dibundel; dipasang terpisah sesuai lisensinya.
+ClamAV (GPL-2.0), Semgrep, DevSkim (MIT), CodeQL (GitHub CodeQL Terms), Claude Code, Obsidian dan LM Studio tidak dibundel;
+dipasang terpisah sesuai lisensinya.
 
 ## Changelog
+
+**1.3.0** — Dua engine baru lewat pembaca **SARIF** bersama (`SarifReader`: path relatif/`%SRCROOT%`/`file://`, baris kode dibaca dari file dan diredaksi, CWE dari tag, `security-severity`, langkah aliran data source → sink sebagai bukti, saran pengganti dan tautan panduan sebagai remediasi). **DevSkim** (Microsoft, MIT) aktif secara default; **CodeQL** opsional dan mati secara default (lambat, lisensi terbatas), menganalisis salinan berisi file source saja sehingga tidak ada `dotnet restore`, Maven/Gradle atau skrip proyek yang berjalan, dan dilewati bila tidak ada file yang berubah. Keduanya tampil di *Settings → Components* (DevSkim di-update/di-repair lewat `dotnet tool`) dan bisa dipasang dari Setup atau `install-deps.ps1 -DevSkim -CodeQL`. Laporan PDF memuat bagian **Finding details and remediation**: satu blok per temuan (bernomor sama dengan tabel) berisi deskripsi, bukti teredaksi, referensi CWE/advisory, **rekomendasi remediation** (dari engine, atau panduan umum sesuai kategori bila engine tidak memberi), **status remediation** (fix diterapkan/dibatalkan/diusulkan, verdict, catatan reviewer) serta analisis AI dan fix lengkap dengan diff. Maksimal 400 temuan dirinci (temuan dengan aktivitas selalu dirinci); sisanya tetap di tabel dan ekspor JSON. 120 tests.
 
 **1.2.2** — Semgrep dijalankan dari lingkungan Python milik Azura (`%LOCALAPPDATA%\WebGuardInspector\python\semgrep`), terpisah dari paket Python lain: paket seperti `mcp` 2.x yang dipasang program lain (mis. ComfyUI) tidak lagi membuat Semgrep gagal start. Azura mencari Semgrep di sana lebih dulu; Update dan Repair memakai Python lingkungan itu; `install-deps.ps1` memasang Semgrep ke lingkungan tersebut. `global.json` kini mengizinkan SDK .NET versi mayor yang lebih baru. 112 tests.
 

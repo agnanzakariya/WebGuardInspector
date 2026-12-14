@@ -43,6 +43,8 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [CustomMessages]
 english.DepsGroup=Install dependencies (internet connection needed):
 english.DepSemgrep=Semgrep static analysis (installs Python 3 if missing, then pip install semgrep)
+english.DepDevSkim=DevSkim security linter from Microsoft (dotnet tool; installs the .NET SDK if missing)
+english.DepCodeQL=CodeQL deep analysis - optional, ~700 MB; free for open-source code and research only
 english.DepClamAV=ClamAV antivirus engine (winget, administrator rights) + signature database (~110 MB)
 english.DepClaude=Claude Code CLI - for Fixing with Claude (sign in afterwards)
 english.DepObsidian=Obsidian - for the Second Brain
@@ -53,6 +55,8 @@ english.RepairDeps=Install or repair dependencies
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 Name: "semgrep"; Description: "{cm:DepSemgrep}"; GroupDescription: "{cm:DepsGroup}"
+Name: "devskim"; Description: "{cm:DepDevSkim}"; GroupDescription: "{cm:DepsGroup}"
+Name: "codeql"; Description: "{cm:DepCodeQL}"; GroupDescription: "{cm:DepsGroup}"; Flags: unchecked
 Name: "clamav"; Description: "{cm:DepClamAV}"; GroupDescription: "{cm:DepsGroup}"; Flags: unchecked
 Name: "claude"; Description: "{cm:DepClaude}"; GroupDescription: "{cm:DepsGroup}"; Flags: unchecked
 Name: "obsidian"; Description: "{cm:DepObsidian}"; GroupDescription: "{cm:DepsGroup}"; Flags: unchecked
@@ -66,7 +70,7 @@ Source: "install-deps.ps1"; DestDir: "{app}\setup"; Flags: ignoreversion
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExe}"
 Name: "{group}\{cm:RepairDeps}"; Filename: "powershell.exe"; \
-  Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\setup\install-deps.ps1"" -Semgrep -ClamAV -ClaudeCode"; WorkingDir: "{app}\setup"
+  Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\setup\install-deps.ps1"" -Semgrep -DevSkim -ClamAV -ClaudeCode"; WorkingDir: "{app}\setup"
 Name: "{group}\{cm:UninstallProgram,{#AppName}}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
 
@@ -80,6 +84,8 @@ function DepsArgs(Param: String): String;
 begin
   Result := '';
   if WizardIsTaskSelected('semgrep') then Result := Result + ' -Semgrep';
+  if WizardIsTaskSelected('devskim') then Result := Result + ' -DevSkim';
+  if WizardIsTaskSelected('codeql') then Result := Result + ' -CodeQL';
   if WizardIsTaskSelected('clamav') then Result := Result + ' -ClamAV';
   if WizardIsTaskSelected('claude') then Result := Result + ' -ClaudeCode';
   if WizardIsTaskSelected('obsidian') then Result := Result + ' -Obsidian';

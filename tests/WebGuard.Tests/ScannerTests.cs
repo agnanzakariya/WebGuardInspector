@@ -108,7 +108,7 @@ public static class ScannerTests
         var report = await new LocalFolderScanner(TestEngines.Offline())
             .ScanAsync(temp.Path, ScanOptions.Default, null, CancellationToken.None);
 
-        Assert.Equal(5, report.Engines.Count, "engines (the five CLI engines)");
+        Assert.Equal(7, report.Engines.Count, "engines (the seven CLI engines)");
         Assert.True(report.Engines.All(e => e.Outcome == "Disabled"), "all disabled");
 
         using var stream = new MemoryStream();

@@ -56,6 +56,7 @@ public sealed class ComponentRowViewModel : ObservableObject
         ComponentSource.Pip => "pip (Python)",
         ComponentSource.ClaudeUpdater => "claude update",
         ComponentSource.SignatureUpdater => "freshclam (Azura's database, updated daily)",
+        ComponentSource.DotnetTool => "dotnet tool (NuGet)",
         ComponentSource.Manual => "installed manually",
         _ => "not installed",
     };

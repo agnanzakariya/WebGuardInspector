@@ -15,6 +15,7 @@ namespace WebGuard.Intelligence;
 /// the digest GitHub publishes for the asset, and the exe replaced;</item>
 /// <item>installed with winget: <c>winget upgrade --id …</c>;</item>
 /// <item>Semgrep installed with pip: <c>python -m pip install --upgrade semgrep</c> with the Python that owns it;</item>
+/// <item>DevSkim (a .NET global tool): <c>dotnet tool update --global …</c>;</item>
 /// <item>Claude Code: <c>claude update</c>.</item>
 /// </list>
 /// Version lookups only read public metadata (GitHub releases, PyPI, npm); no project data is sent.
@@ -36,8 +37,12 @@ public sealed partial class ComponentUpdateService(HttpClient http, IExternalPro
     private const long MaxDownloadBytes = 300L * 1024 * 1024;
 
     /// <param name="ProgramFilesFolder">Folder under Program Files used by the package's own installer (also a winget install).</param>
+    /// <param name="NuGetTool">Package id of a .NET global tool.</param>
+    /// <param name="ManualHint">How to install or update a component Azura cannot install itself.</param>
     private sealed record Spec(string Id, string ExeName, string? GitHubRepo = null, string? WingetId = null, Regex? Asset = null,
-        string? PyPiPackage = null, string? NpmPackage = null, string? ProgramFilesFolder = null);
+        string? PyPiPackage = null, string? NpmPackage = null, string? ProgramFilesFolder = null, string? NuGetTool = null, string? ManualHint = null);
+
+    public const string DevSkimPackage = "Microsoft.CST.DevSkim.CLI";
 
     private static readonly Spec[] Specs =
     [
@@ -46,6 +51,11 @@ public sealed partial class ComponentUpdateService(HttpClient http, IExternalPro
         new("osv-scanner", "osv-scanner.exe", "google/osv-scanner", "Google.OSVScanner", OsvAsset()),
         new("yara-x", "yr.exe", "VirusTotal/yara-x", "VirusTotal.YARA-X", YaraAsset()),
         new("clamav", "clamscan.exe", "Cisco-Talos/clamav", "Cisco.ClamAV", ProgramFilesFolder: "ClamAV"),
+        new("devskim", "devskim.exe", NuGetTool: DevSkimPackage,
+            ManualHint: "Install it with: dotnet tool install --global " + DevSkimPackage),
+        new("codeql", "codeql.exe", "github/codeql-cli-binaries",
+            ManualHint: "Download codeql-bundle-win64.tar.gz from github.com/github/codeql-action/releases and extract it to " +
+                        @"%LOCALAPPDATA%\WebGuardInspector\codeql (free for open-source code and research; private code needs a GitHub Advanced Security licence)"),
         new("claude-code", "claude.exe", NpmPackage: "@anthropic-ai/claude-code"),
     ];
 
@@ -89,7 +99,8 @@ public sealed partial class ComponentUpdateService(HttpClient http, IExternalPro
         {
             note = "Latest version unknown: " + (ex is TaskCanceledException ? "no answer in time." : ex.Message);
         }
-        var newer = latest is not null && source != ComponentSource.Missing && AppVersion.IsNewer(latest, component.Version ?? "0");
+        // A disabled engine reports where it is but not its version; do not call that outdated.
+        var newer = latest is not null && source != ComponentSource.Missing && component.Version is not null && AppVersion.IsNewer(latest, component.Version);
         // GitHub releases come first; the winget catalog follows a few days later. Only offer what winget can install.
         if (newer && source == ComponentSource.Winget && await WingetVersionAsync(spec, cancellationToken).ConfigureAwait(false) is { } inWinget &&
             !AppVersion.IsNewer(inWinget, component.Version ?? "0"))
@@ -99,8 +110,9 @@ public sealed partial class ComponentUpdateService(HttpClient http, IExternalPro
         }
         note ??= source switch
         {
-            ComponentSource.Missing => "Not installed. Install it (see README) or set its path in Settings.",
-            ComponentSource.Manual when newer => "Installed outside Azura's known locations; update it the way you installed it.",
+            ComponentSource.Missing => "Not installed. " + (spec.ManualHint is { } hint ? hint + "." : "Install it (see README) or set its path in Settings."),
+            ComponentSource.Manual when newer => spec.ManualHint is { } hint ? "To update: " + hint + "." : "Installed outside Azura's known locations; update it the way you installed it.",
+            _ when component.Version is null => "Version not checked while the engine is disabled in Settings.",
             _ => null,
         };
         if (component.Problem is { } problem && source is not (ComponentSource.Missing or ComponentSource.Manual))
@@ -109,6 +121,7 @@ public sealed partial class ComponentUpdateService(HttpClient http, IExternalPro
             {
                 ComponentSource.Winget => "Repair reinstalls it with winget (Windows may ask for administrator permission).",
                 ComponentSource.Pip => "Repair reinstalls it with pip.",
+                ComponentSource.DotnetTool => "Repair reinstalls it with dotnet tool.",
                 ComponentSource.Bundled => "Repair downloads it again from its official GitHub release (SHA-256 checked).",
                 _ => "Reinstall it the way you installed it.",
             };
@@ -131,6 +144,17 @@ public sealed partial class ComponentUpdateService(HttpClient http, IExternalPro
         {
             using var doc = JsonDocument.Parse(await http.GetStringAsync(new Uri($"https://pypi.org/pypi/{spec.PyPiPackage}/json"), timeout.Token).ConfigureAwait(false));
             return Normalise(doc.RootElement.GetProperty("info").GetProperty("version").GetString());
+        }
+        if (spec.NuGetTool is not null)
+        {
+            using var doc = JsonDocument.Parse(await http.GetStringAsync(
+                new Uri($"https://api.nuget.org/v3-flatcontainer/{spec.NuGetTool.ToLowerInvariant()}/index.json"), timeout.Token).ConfigureAwait(false));
+            // The list is ordered oldest first and also holds pre-releases ("1.1.0-beta").
+            return doc.RootElement.GetProperty("versions").EnumerateArray()
+                .Select(v => v.GetString())
+                .Where(v => v is not null && !v.Contains('-', StringComparison.Ordinal))
+                .Select(Normalise)
+                .LastOrDefault(v => v is not null);
         }
         if (spec.NpmPackage is not null)
         {
@@ -156,6 +180,7 @@ public sealed partial class ComponentUpdateService(HttpClient http, IExternalPro
             ComponentSource.Bundled => await UpdateBundledAsync(spec, component, progress, cancellationToken).ConfigureAwait(false),
             ComponentSource.Winget => await UpdateWithWingetAsync(spec, component, progress, cancellationToken).ConfigureAwait(false),
             ComponentSource.Pip => await UpdateWithPipAsync(spec, component, progress, cancellationToken).ConfigureAwait(false),
+            ComponentSource.DotnetTool => await DotnetToolAsync(spec, component, ["update", "--global", spec.NuGetTool!], "updated", progress, cancellationToken).ConfigureAwait(false),
             ComponentSource.ClaudeUpdater => await UpdateClaudeAsync(component, progress, cancellationToken).ConfigureAwait(false),
             _ => throw new InvalidOperationException($"{component.Name} was not installed by a method Azura can update."),
         };
@@ -196,6 +221,9 @@ public sealed partial class ComponentUpdateService(HttpClient http, IExternalPro
                     throw new InvalidOperationException($"pip could not reinstall {component.Name} (exit code {result.ExitCode}): {LastLine(result.StandardError.Length > 0 ? result.StandardError : result.StandardOutput)}");
                 return $"{component.Name} was reinstalled with pip.";
             }
+            case ComponentSource.DotnetTool when spec.NuGetTool is not null:
+                await DotnetToolAsync(spec, component, ["uninstall", "--global", spec.NuGetTool], "removed", progress, cancellationToken).ConfigureAwait(false);
+                return await DotnetToolAsync(spec, component, ["install", "--global", spec.NuGetTool], "reinstalled", progress, cancellationToken).ConfigureAwait(false);
             default:
                 throw new InvalidOperationException($"{component.Name} was not installed by a method Azura can repair; reinstall it by hand.");
         }
@@ -317,6 +345,32 @@ public sealed partial class ComponentUpdateService(HttpClient http, IExternalPro
         return $"{component.Name} updated with pip.";
     }
 
+    private async Task<string> DotnetToolAsync(Spec spec, ComponentState component, string[] args, string done, IProgress<string>? progress,
+        CancellationToken cancellationToken)
+    {
+        var dotnet = FindDotnet() ?? throw new InvalidOperationException($"dotnet was not found; run \"dotnet tool {string.Join(' ', args)}\" yourself.");
+        progress?.Report($"dotnet tool {args[0]} {spec.NuGetTool}…");
+        var result = await RunAsync(dotnet, ["tool", .. args], Path.GetTempPath(), cancellationToken).ConfigureAwait(false);
+        if (result.ExitCode != 0)
+            throw new InvalidOperationException($"dotnet tool {args[0]} failed for {component.Name} (exit code {result.ExitCode}): {LastLine(result.StandardError.Length > 0 ? result.StandardError : result.StandardOutput)}");
+        return $"{component.Name} {done} with dotnet tool.";
+    }
+
+    /// <summary>dotnet.exe from DOTNET_ROOT, Program Files or PATH (absolute paths only).</summary>
+    internal static string? FindDotnet()
+    {
+        var candidates = new List<string?>
+        {
+            Environment.GetEnvironmentVariable("DOTNET_ROOT"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "dotnet"),
+        };
+        candidates.AddRange((Environment.GetEnvironmentVariable("PATH") ?? string.Empty).Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+        return candidates
+            .Where(d => !string.IsNullOrWhiteSpace(d) && Path.IsPathFullyQualified(d!))
+            .Select(d => Path.Combine(d!, OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet"))
+            .FirstOrDefault(File.Exists);
+    }
+
     private async Task<string> UpdateClaudeAsync(ComponentState component, IProgress<string>? progress, CancellationToken cancellationToken)
     {
         progress?.Report("claude update…");
@@ -365,6 +419,7 @@ public sealed partial class ComponentUpdateService(HttpClient http, IExternalPro
         var path = component.ExecutablePath;
         if (string.IsNullOrEmpty(path) || !File.Exists(path)) return ComponentSource.Missing;
         if (component.Id == "claude-code") return ComponentSource.ClaudeUpdater;
+        if (spec is { NuGetTool: not null } && path.Contains(@"\.dotnet\tools\", StringComparison.OrdinalIgnoreCase)) return ComponentSource.DotnetTool;
         if (spec is { Asset: not null } && IsUnder(path, bundledToolsFolder)) return ComponentSource.Bundled;
         if (spec is { WingetId: not null } && path.Contains(@"\Microsoft\WinGet\", StringComparison.OrdinalIgnoreCase)) return ComponentSource.Winget;
         if (spec is { WingetId: not null, ProgramFilesFolder: { } folder } &&

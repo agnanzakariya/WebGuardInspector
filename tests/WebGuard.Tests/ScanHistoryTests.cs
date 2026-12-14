@@ -102,7 +102,7 @@ public static class ScanHistoryTests
         var pdf = Encoding.Latin1.GetString(File.ReadAllBytes(pdfPath));
         Assert.True(pdf.StartsWith("%PDF-1.4", StringComparison.Ordinal) && pdf.TrimEnd().EndsWith("%%EOF", StringComparison.Ordinal), "a PDF file");
         Assert.True(pdf.Contains("(Security scan report)", StringComparison.Ordinal) && pdf.Contains("(Fix applied)", StringComparison.Ordinal) &&
-                    pdf.Contains(@"(AI analyses and remediation \(3\))", StringComparison.Ordinal) && pdf.Contains("(Untrusted input reaches a shell.)", StringComparison.Ordinal) &&
+                    pdf.Contains(@"(Finding details and remediation \(1\))", StringComparison.Ordinal) && pdf.Contains("(RECOMMENDED REMEDIATION", StringComparison.Ordinal) && pdf.Contains("(Untrusted input reaches a shell.)", StringComparison.Ordinal) &&
                     pdf.Contains("(Remove the remote command runner.)", StringComparison.Ordinal) && pdf.Contains(@"(-run_remote\($_REQUEST['c']\);)", StringComparison.Ordinal),
             "report with the full AI analysis, the remediation and the diff");
         Assert.True(history.Detail!.Timeline[0].KindText == "Export" && history.Message.Contains(pdfPath, StringComparison.Ordinal), "the export itself is recorded");
