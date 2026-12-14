@@ -171,19 +171,34 @@ public abstract partial class ExternalToolEngine : ISecurityEngine, IIncremental
         EngineInvocation invocation,
         IReadOnlyList<string> arguments,
         CancellationToken cancellationToken) =>
-        Runner.RunAsync(new ProcessRunRequest(invocation.ExecutablePath, arguments, invocation.Request.WorkingDirectory,
-            invocation.Request.Timeout, DefaultMaxOutputBytes, BuildEnvironment(invocation.ExecutablePath)), cancellationToken);
+        RunToolAsync(invocation, arguments, null, cancellationToken);
+
+    /// <summary>Runs the tool with extra environment variables for this invocation only (e.g. a per-run TEMP folder).</summary>
+    protected Task<ProcessRunResult> RunToolAsync(
+        EngineInvocation invocation,
+        IReadOnlyList<string> arguments,
+        IReadOnlyDictionary<string, string>? environment,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(invocation);
+        return Runner.RunAsync(new ProcessRunRequest(invocation.ExecutablePath, arguments, invocation.Request.WorkingDirectory,
+            invocation.Request.Timeout, DefaultMaxOutputBytes, BuildEnvironment(invocation.ExecutablePath, environment)), cancellationToken);
+    }
 
     /// <summary>
     /// Puts the executable's own folder first on PATH: wrappers such as semgrep.exe launch companion programs
     /// (pysemgrep, semgrep-core) by name, and that folder is often not on PATH for "pip install --user" setups.
+    /// A PATH given by the engine (<see cref="ToolEnvironment"/> or the invocation) replaces the inherited PATH, so a tool
+    /// can be kept from finding other programs (Trivy must not find git).
     /// </summary>
-    private Dictionary<string, string> BuildEnvironment(string executablePath)
+    private Dictionary<string, string> BuildEnvironment(string executablePath, IReadOnlyDictionary<string, string>? extra = null)
     {
         var environment = new Dictionary<string, string>(ToolEnvironment, StringComparer.OrdinalIgnoreCase);
+        foreach (var (key, value) in extra ?? new Dictionary<string, string>()) environment[key] = value;
+        var inherited = environment.TryGetValue("PATH", out var own) ? own : Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
         var directory = Path.GetDirectoryName(executablePath);
         if (!string.IsNullOrEmpty(directory))
-            environment["PATH"] = directory + Path.PathSeparator + (Environment.GetEnvironmentVariable("PATH") ?? string.Empty);
+            environment["PATH"] = directory + Path.PathSeparator + inherited;
         return environment;
     }
 

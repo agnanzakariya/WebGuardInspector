@@ -17,6 +17,7 @@ public static class SecurityEngineCatalog
         new ClamAvEngine(runner, options, timeProvider),
         new DevSkimEngine(runner, options, timeProvider),
         new RetireJsEngine(runner, options, timeProvider),
+        new TrivyConfigEngine(runner, options, timeProvider),
         new CodeQlEngine(runner, options, timeProvider),
     ];
 }

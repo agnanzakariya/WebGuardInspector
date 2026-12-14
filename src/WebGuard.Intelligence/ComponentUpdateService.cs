@@ -62,6 +62,8 @@ public sealed partial class ComponentUpdateService(HttpClient http, IExternalPro
         new("codeql", "codeql.exe", "github/codeql-cli-binaries",
             ManualHint: "Download codeql-bundle-win64.tar.gz from github.com/github/codeql-action/releases and extract it to " +
                         @"%LOCALAPPDATA%\WebGuardInspector\codeql (free for open-source code and research; private code needs a GitHub Advanced Security licence)"),
+        new("trivy-config", "trivy.exe", "aquasecurity/trivy", "AquaSecurity.Trivy",
+            ManualHint: "Install it with: winget install AquaSecurity.Trivy"),
         new("retire-js", "node.exe", NpmPackage: RetireJsPackage,
             ManualHint: "Install Node.js (winget install OpenJS.NodeJS.LTS), then run install-deps.ps1 -RetireJs or Setup again"),
         new("claude-code", "claude.exe", NpmPackage: "@anthropic-ai/claude-code"),

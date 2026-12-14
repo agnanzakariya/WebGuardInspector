@@ -10,6 +10,8 @@
     -DevSkim     DevSkim (Microsoft, MIT) as a .NET global tool; the .NET SDK is installed with winget if missing
     -RetireJs    Retire.js (Apache-2.0) with npm into %LOCALAPPDATA%\WebGuardInspector\retire, plus its vulnerability data;
                  Node.js LTS is installed with winget if missing
+    -Trivy       Trivy (Aqua Security, Apache-2.0) with winget, for misconfigurations in Dockerfiles, Kubernetes,
+                 Terraform, Helm, CloudFormation and Azure ARM files
     -CodeQL      CodeQL bundle (CLI + query packs, about 700 MB) from GitHub's codeql-action releases, SHA-256 checked,
                  extracted to %LOCALAPPDATA%\WebGuardInspector\codeql. CodeQL is free for open-source code and academic
                  research; analysing private or commercial code needs a GitHub Advanced Security licence.
@@ -27,6 +29,7 @@ param(
   [switch]$Semgrep,
   [switch]$DevSkim,
   [switch]$RetireJs,
+  [switch]$Trivy,
   [switch]$CodeQL,
   [switch]$ClamAV,
   [switch]$ClaudeCode,
@@ -171,6 +174,13 @@ if ($RetireJs) {
     $results['Retire.js'] = 'skipped: Node.js is not available'
   }
   Write-Log "Retire.js: $($results['Retire.js'])"
+}
+
+if ($Trivy) {
+  Write-Step 'Trivy (configuration checks)'
+  $ok = Install-WingetPackage 'AquaSecurity.Trivy' 'Trivy'
+  $results['Trivy'] = $(if ($ok) { 'installed (winget)' } else { 'failed: winget could not install AquaSecurity.Trivy' })
+  Write-Log "Trivy: $($results['Trivy'])"
 }
 
 if ($CodeQL) {

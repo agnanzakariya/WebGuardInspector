@@ -192,6 +192,7 @@ public sealed class EngineStatusViewModel : ObservableObject
             EngineKind.SecretDetection => "Secrets",
             EngineKind.DependencyAudit => "Dependencies",
             EngineKind.MalwareSignature => "Malware signatures",
+            EngineKind.ConfigurationAudit => "Configuration",
             _ => "Code analysis",
         }, info.Description, info.PlannedPhase);
     }

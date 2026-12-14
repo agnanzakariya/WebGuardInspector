@@ -49,6 +49,31 @@ public static class RuleTests
     }
 
     [Test]
+    public static void Php_malware_finder_rules_ship_with_licence_metadata_and_require_php()
+    {
+        var folder = Path.Combine(RulesFolder, "yara");
+        var path = Path.Combine(folder, "php-malware-finder.yar");
+        Assert.True(File.Exists(path) && File.Exists(Path.Combine(folder, "php-malware-finder.LICENSE")), "rules and LGPL text are copied next to the app");
+        var text = File.ReadAllText(path);
+        Assert.True(text.Contains("GNU Lesser General Public License v3.0", StringComparison.Ordinal), "licence notice in the header");
+        Assert.True(!Regex.IsMatch(text, @"(?m)^\s*(include|import|global)\b"), "self-contained: no include/import, no global rule");
+        var blocks = Regex.Split(text, @"(?m)^rule ").Skip(1).ToArray();
+        Assert.Equal(6, blocks.Length, "public rule count");
+        foreach (var block in blocks)
+        {
+            var name = block.Split('\n')[0].Trim();
+            Assert.True(name.StartsWith("pmf_", StringComparison.Ordinal), "prefixed: " + name);
+            foreach (var key in new[] { "title = ", "description = ", "severity = ", "confidence = ", "category = ", "remediation = " })
+                Assert.True(block.Contains(key, StringComparison.Ordinal), $"{name} has {key.Trim()}");
+            Assert.True(block.Contains("pmf_IsPhp and", StringComparison.Ordinal), name + " only matches PHP files");
+        }
+        var names = Regex.Matches(text, @"(?m)^(?:private )?rule (\w+)").Select(m => m.Groups[1].Value).ToArray();
+        var ours = Regex.Matches(File.ReadAllText(Path.Combine(folder, "webguard-php.yar")) + File.ReadAllText(Path.Combine(folder, "webguard-baseline.yar")),
+            @"(?m)^(?:private )?rule (\w+)").Select(m => m.Groups[1].Value);
+        Assert.True(!names.Intersect(ours).Any(), "no rule name clashes with Azura's own YARA files (one namespace)");
+    }
+
+    [Test]
     public static void Semgrep_evidence_and_php_credential_forms_are_redacted()
     {
         var json = """

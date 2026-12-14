@@ -73,14 +73,15 @@ rule php_chr_obfuscation
 {
     meta:
         title = "PHP: strings assembled from chr() codes"
-        description = "Long chains of chr(..).chr(..) build strings character by character, usually to hide function names or URLs."
+        description = "Long chains of chr(..).chr(..) with printable ASCII codes build strings character by character, usually to hide function names or URLs."
         severity = "medium"
         confidence = "medium"
         category = "suspicious"
         remediation = "Evaluate the chain to see the hidden string, then review where it is used."
     strings:
         $open = "<?php" nocase
-        $chain = /chr\s*\(\s*\d{2,3}\s*\)(\s*\.\s*chr\s*\(\s*\d{2,3}\s*\)){7,}/ nocase
+        // Printable ASCII only (32-126): chains of chr(128..255) are transliteration tables (e.g. doctrine/inflector), not hidden names.
+        $chain = /chr\s*\(\s*(3[2-9]|[4-9]\d|1[01]\d|12[0-6])\s*\)(\s*\.\s*chr\s*\(\s*(3[2-9]|[4-9]\d|1[01]\d|12[0-6])\s*\)){7,}/ nocase
     condition:
         $open and ($chain)
 }

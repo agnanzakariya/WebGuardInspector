@@ -5,7 +5,7 @@ using WebGuard.Core.Scanning;
 namespace WebGuard.Core.Detection;
 
 [JsonConverter(typeof(JsonStringEnumConverter<EngineKind>))]
-public enum EngineKind { StaticAnalysis, SecretDetection, DependencyAudit, MalwareSignature, CodeAnalysis }
+public enum EngineKind { StaticAnalysis, SecretDetection, DependencyAudit, MalwareSignature, CodeAnalysis, ConfigurationAudit }
 
 [JsonConverter(typeof(JsonStringEnumConverter<EngineAvailability>))]
 public enum EngineAvailability { Planned, NotInstalled, Disabled, Ready, Error }

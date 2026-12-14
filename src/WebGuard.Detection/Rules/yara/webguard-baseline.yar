@@ -60,8 +60,10 @@ rule powershell_download_execute
         $iex = /(IEX|Invoke-Expression)[\s(]{0,4}New-Object\s+(System\.)?Net\.WebClient/ nocase
         $dl = /DownloadString\s*\(\s*['"]https?:/ nocase
         $enc = /powershell(\.exe)?\s[^\r\n]{0,40}-(e|enc|encodedcommand)\s+[A-Za-z0-9+\/=]{100,}/ nocase
+        // A Markdown code fence: install one-liners in README/AGENTS.md documentation (php.new, Chocolatey, Scoop) are not run.
+        $fence = /(^|\n)[ \t]*```/
     condition:
-        ($iex and $dl) or $enc
+        not $fence and (($iex and $dl) or $enc)
 }
 
 rule npm_install_script_downloader

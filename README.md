@@ -1,4 +1,4 @@
-# Azura — WebGuard Inspector v1.4.0
+# Azura — WebGuard Inspector v1.5.0
 
 **Homepage:** <https://agnanzakariya.github.io/WebGuardInspector/> · **Unduh:** [rilis terbaru](https://github.com/agnanzakariya/WebGuardInspector/releases/latest)
 
@@ -6,7 +6,7 @@
 ikon aplikasi `src/WebGuard.Desktop/Assets/azura.ico` (16–256 px).
 
 Aplikasi desktop Windows (WPF, .NET 10) untuk inspeksi keamanan source code secara lokal.
-Setelah inventory + SHA-256, aplikasi menjalankan engine deteksi (Semgrep, Gitleaks, OSV-Scanner, YARA-X, ClamAV, DevSkim, Retire.js, dan CodeQL opsional) dan lookup
+Setelah inventory + SHA-256, aplikasi menjalankan engine deteksi (Semgrep, Gitleaks, OSV-Scanner, YARA-X, ClamAV, DevSkim, Retire.js, Trivy, dan CodeQL opsional) dan lookup
 threat intelligence (OSV.dev, CISA KEV, MalwareBazaar, ThreatFox), lalu menampilkan hasilnya di halaman Findings (Phase 2).
 Phase 3 menambahkan AI Analyst dengan model lokal dan server **MCP** lokal untuk agen AI (Claude Code, LM Studio, Cursor, …).
 v0.5 menambahkan **Phase 4 — Second Brain**: setiap scan (termasuk yang aman), temuan, analisis AI dan keputusan validasi
@@ -52,6 +52,7 @@ Alur proses bisnis lengkap (flowchart, tahapan, aturan, peran): [docs/business-p
 | Engine Semgrep (SAST, rule lokal, `--metrics=off`), Gitleaks (secret, `--redact`), OSV-Scanner (dependency), YARA-X (signature) | Implemented (Phase 2) |
 | DevSkim (linter keamanan Microsoft, banyak bahasa) dan CodeQL opsional (analisis aliran data) lewat pembaca **SARIF** bersama | Implemented (1.3.0) |
 | Retire.js: library JavaScript rentan yang disalin ke proyek (`wwwroot/lib`, `Scripts`, vendor), offline | Implemented (1.4.0) |
+| Trivy (mode config): salah konfigurasi di Dockerfile, Kubernetes, Terraform, Helm, CloudFormation dan Azure ARM, offline | Implemented (1.5.0) |
 | `ExternalProcessRunner`: path absolut .exe saja, tanpa shell, timeout, batas output; cancel/timeout menghentikan semua proses turunan (Windows Job Object) | Implemented (Phase 2) |
 | Rule bawaan `rules\semgrep` dan `rules\yara`; rule kustom lewat `EngineRulePaths` di settings.json | Implemented (Phase 2) |
 | Finding di luar inventory (folder dikecualikan, path keluar root) dibuang; dedupe per fingerprint | Implemented (Phase 2) |
@@ -79,6 +80,7 @@ Unduh/jalankan `Azura-WebGuard-Inspector-Setup-<versi>.exe` (~70 MB). Installer:
 - menawarkan centang untuk memasang secara online: **Semgrep** (Python 3 via winget bila belum ada, lalu `pip install --user
   semgrep`; tercentang default), **DevSkim** (`dotnet tool`, memasang .NET SDK bila belum ada; tercentang default),
   **Retire.js** (npm ke folder Azura, memasang Node.js LTS bila belum ada; tercentang default),
+  **Trivy** (winget `AquaSecurity.Trivy`; tercentang default),
   **CodeQL** (opsional, ±700 MB, tidak tercentang), **Claude Code CLI**, **Obsidian**, **LM Studio**. Prosesnya tampil di jendela konsol dan
   dicatat di `%LOCALAPPDATA%\WebGuardInspector\logs\install-deps.log`; bisa diulang lewat Start Menu →
   *Install or repair dependencies*;
@@ -110,7 +112,7 @@ Wizard bisa diulang dari **Settings → Run setup wizard**.
 
 ### Components (Settings)
 
-Kartu **Components** menampilkan versi terpasang dan versi terbaru Semgrep, Gitleaks, OSV-Scanner, YARA-X, ClamAV (beserta database signature-nya), DevSkim, Retire.js (beserta data kerentanannya), CodeQL dan Claude Code
+Kartu **Components** menampilkan versi terpasang dan versi terbaru Semgrep, Gitleaks, OSV-Scanner, YARA-X, ClamAV (beserta database signature-nya), DevSkim, Retire.js (beserta data kerentanannya), Trivy, CodeQL dan Claude Code
 (versi terbaru dari GitHub Releases, PyPI, NuGet dan npm; hanya metadata publik yang diminta). Setiap komponen di-update sesuai
 cara pemasangannya, sehingga yang diperbarui selalu salinan yang benar-benar dipakai Azura:
 
@@ -123,6 +125,7 @@ cara pemasangannya, sehingga yang diperbarui selalu salinan yang benar-benar dip
 | ClamAV signatures | freshclam dengan konfigurasi Azura; diperbarui otomatis saat start bila lebih dari sehari, unduhan pertama (~110 MB) lewat tombol Update |
 | DevSkim | `dotnet tool update --global Microsoft.CST.DevSkim.CLI` (Repair: uninstall lalu install ulang) |
 | Retire.js | `node npm-cli.js install --prefix %LOCALAPPDATA%\WebGuardInspector\retire --ignore-scripts retire@latest` (npm milik Node.js, bukan `npm.cmd`; Repair: install ulang dengan `--force`) |
+| Trivy | `winget upgrade AquaSecurity.Trivy` (Repair: `winget install --force`); check misconfiguration ikut ter-update bersama Trivy |
 | Retire.js data | `jsrepository-v5.json` dari repositori Retire.js di GitHub, divalidasi sebelum menggantikan file lama; diperbarui otomatis saat start bila lebih dari sehari |
 | CodeQL | Manual: unduh bundle terbaru dan ekstrak ke `%LOCALAPPDATA%\WebGuardInspector\codeql` (atau jalankan `install-deps.ps1 -CodeQL`) |
 | Claude Code | `claude update` |
@@ -231,6 +234,7 @@ Install engine yang diinginkan; aplikasi mendeteksi .exe otomatis dari PATH, Win
 | ClamAV | `winget install Cisco.ClamAV` (atau centang di Setup) | Antivirus Cisco Talos atas semua file hasil inventory: clamd sementara (127.0.0.1, port acak, DB dimuat sekali) dengan satu klien `clamdscan` per inti CPU (maks. 8), fallback ke `clamscan`. Database signature dikelola Azura di `%LOCALAPPDATA%\WebGuardInspector\clamav\db` (freshclam, tanpa admin) |
 | DevSkim | `dotnet tool install --global Microsoft.CST.DevSkim.CLI` (atau centang di Setup) | Linter keamanan Microsoft (MIT) untuk C#, JS/TS, Python, PHP, Java, C/C++ dan lainnya: kripto lemah, fungsi berbahaya, dll. Output SARIF; Azura membaca baris kode dari file (teredaksi), saran pengganti dan tautan panduan menjadi remediasi |
 | Retire.js | Centang di Setup atau `install-deps.ps1 -RetireJs` (butuh Node.js) | Mengenali library JavaScript yang **disalin langsung** ke proyek (jQuery, jQuery UI, Bootstrap, DataTables, CKEditor, moment.js, …) dari nama file, isi dan hash, lalu mencocokkannya dengan data kerentanan Retire.js. OSV-Scanner hanya membaca lockfile, jadi salinan ini tidak terlihat olehnya. Berjalan **offline**: data disimpan Azura di `%LOCALAPPDATA%\WebGuardInspector\retire` dan diberikan lewat `--jsrepo`, tanpa `--includeOsv`/`--deep`. Satu temuan per salinan library berisi semua advisory (GHSA/CVE ikut dicek ke CISA KEV), severity tertinggi dan versi yang memperbaiki semuanya. Temuan di folder `dist`/`build` tetap dilaporkan (library biasanya ada di `wwwroot/lib/<paket>/dist`), sedangkan `node_modules` tidak (bagian OSV-Scanner) |
+| Trivy (config) | Centang di Setup, `install-deps.ps1 -Trivy` atau `winget install AquaSecurity.Trivy` | Salah konfigurasi di **Dockerfile** (root, tag `:latest`, `ADD` dari URL), **Kubernetes** (container privileged, root, tanpa batasan privilege), **Terraform** (bucket publik, port database terbuka ke internet, enkripsi), **Helm**, **CloudFormation** dan **Azure ARM**. Hanya Medium ke atas (temuan Low berupa saran best-practice seperti batas CPU). Offline dengan check bawaan Trivy. Trivy hanya menerima **salinan file infrastruktur** dari inventory, dijalankan di folder kerja Azura, sehingga `trivy.yaml`/`.trivyignore` milik proyek tidak terbaca dan tidak bisa menyembunyikan temuan. Modul Terraform remote (registry, Git, URL) **tidak diunduh**: Trivy berjalan dengan proxy yang sengaja mati dan PATH tanpa git, jadi proyek yang dipindai tidak bisa membuat Azura menghubungi alamat mana pun. Nilai `env` Kubernetes di bukti diredaksi. Docker Compose dan GitHub Actions tidak diperiksa Trivy |
 | CodeQL (opsional) | Ekstrak `codeql-bundle-win64.tar.gz` ke `%LOCALAPPDATA%\WebGuardInspector\codeql` (atau `install-deps.ps1 -CodeQL`), lalu nyalakan di *Settings → Engines* | Analisis aliran data lintas fungsi/file untuk C#, Java, JavaScript/TypeScript, Python dan Ruby dengan `--build-mode=none`. CodeQL hanya diberi **salinan berisi file source** (tanpa `.csproj`, `.sln`, `nuget.config`, `pom.xml`, `gradlew`, …), sehingga tidak ada restore/build/skrip proyek yang berjalan. C/C++, Go, Kotlin dan Swift dilewati karena butuh build. Lambat (beberapa menit per bahasa); dilewati bila tidak ada file yang berubah. **Lisensi:** gratis untuk kode open source dan riset; kode privat/komersial butuh lisensi GitHub Advanced Security; tidak dibundel |
 | MalwareBazaar + ThreatFox | Auth-Key gratis dari auth.abuse.ch (satu key untuk keduanya) | Hanya SHA-256 file executable/arsip/script, maks. 200 per scan |
 | CISA KEV | Tidak perlu install | Katalog publik diunduh (tanpa data proyek), cache 24 jam; menandai finding OSV-Scanner |
@@ -248,6 +252,13 @@ Untuk aplikasi PHP, plugin/tema WordPress dan paket pihak ketiga ("nulled"):
 - `rules\yara\webguard-php.yar` — 7 rule obfuscation/backdoor: nama fungsi berbahaya dalam escape hex/oktal atau `strrev`,
   parameter request dipanggil sebagai fungsi, eval/include dari URL, rantai `chr()`, tabel `$GLOBALS` ter-obfuscate,
   pembuatan akun administrator WordPress. Semua butuh tag `<?php`, jadi dokumentasi/rule tidak ikut cocok.
+- `rules\yara\php-malware-finder.yar` — 6 rule web shell dari [php-malware-finder](https://github.com/jvoisin/php-malware-finder)
+  (LGPL-3.0, teks lisensi di `php-malware-finder.LICENSE`), di-port ke YARA-X dan dikurasi: kode yang dilindungi password
+  hash dari parameter request, eksekusi ter-obfuscate (b374k, weevely3, c99, nano), data request/decode yang diteruskan ke
+  `eval`/`system`/`include`/callback, PHP di dalam file gambar, nama fungsi yang di-encode (base64/hex/terbalik) dan bypass
+  Cloudflare. Pattern yang berisik di proyek Laravel (karakter non-ASCII, hitungan nama fungsi, rangkaian `.` variabel,
+  kata/URL di komentar) dibuang, begitu juga whitelist hash CMS lama. Hasil uji di 6 proyek Laravel: dari ±120 temuan
+  palsu per proyek menjadi 1–2 (runner PHPT PHPUnit, `ServeCommand` Laravel), sekitar 1 detik per proyek.
 - Diuji dengan Semgrep 1.183 dan YARA-X 1.22: setiap baris rentan di sampel terdeteksi, varian aman tidak.
 
 Setiap engine berjalan berurutan setelah hashing dengan timeout 10 menit. Engine yang gagal dicatat di ringkasan
@@ -321,7 +332,8 @@ Second Brain bukan hanya catatan: pengetahuan di dalamnya dipakai sebelum engine
   YARA-X, Gitleaks dan ClamAV; temuannya dipakai ulang. ClamAV hanya menerima daftar file yang berubah; engine lain memindai
   salinan sementara yang berisi file yang berubah saja. Versi engine, rule atau signature ClamAV yang baru membuat semua
   file di-scan ulang; OSV-Scanner dan Retire.js selalu penuh (advisory baru terbit setiap hari). CodeQL menganalisis seluruh
-  proyek, tetapi hanya bila file source bahasanya berubah (README, gambar atau JSON tidak dihitung). Hasil dengan *Note* yang
+  proyek, tetapi hanya bila file source bahasanya berubah (README, gambar atau JSON tidak dihitung); Trivy juga, bila file
+  infrastruktur (Dockerfile, `.tf`, YAML, JSON) berubah. Hasil dengan *Note* yang
   stabil (file yang tidak bisa di-parse Semgrep) tetap dipakai ulang; hasil dengan *Warning* (timeout, file terkunci) tidak.
   Cache ini terpisah dari vault Obsidian: vault menyimpan keputusan, analisis dan fix, cache menyimpan hasil mentah engine.
 - **Use the Second Brain first**:
@@ -393,10 +405,14 @@ Lalu buka halaman **Fixing** (di bawah Findings) setelah scan: **Fix with Claude
 
 Azura WebGuard Inspector dirilis di bawah [lisensi MIT](LICENSE). Tool pihak ketiga yang dibundel memakai lisensinya
 masing-masing: Gitleaks (MIT), OSV-Scanner (Apache-2.0) dan YARA-X (BSD-3-Clause), lihat `installer/licenses/`.
-ClamAV (GPL-2.0), Semgrep, DevSkim (MIT), Retire.js (Apache-2.0), CodeQL (GitHub CodeQL Terms), Claude Code, Obsidian dan LM Studio tidak dibundel;
+Rule `rules\yara\php-malware-finder.yar` adalah turunan php-malware-finder dan tetap berlisensi LGPL-3.0
+(teks lisensi di sebelahnya).
+ClamAV (GPL-2.0), Semgrep, DevSkim (MIT), Retire.js (Apache-2.0), Trivy (Apache-2.0), CodeQL (GitHub CodeQL Terms), Claude Code, Obsidian dan LM Studio tidak dibundel;
 dipasang terpisah sesuai lisensinya.
 
 ## Changelog
+
+**1.5.0** — Engine baru **Trivy (mode config)** (Apache-2.0) untuk salah konfigurasi di Dockerfile, Kubernetes, Terraform, Helm, CloudFormation dan Azure ARM (Medium ke atas), offline dengan check bawaan Trivy. Trivy hanya menerima salinan file infrastruktur sehingga `trivy.yaml`/`.trivyignore` proyek tidak terbaca, dan modul Terraform remote tidak pernah diunduh (proxy mati, PATH tanpa git, TEMP milik scan). Dipasang dari Setup atau `install-deps.ps1 -Trivy` (winget), di-update dari *Settings → Components*. Rule YARA **php-malware-finder** (LGPL-3.0) untuk web shell dan backdoor PHP, di-port ke YARA-X dan dikurasi supaya tidak berisik di proyek Laravel. Bersama rule bawaan, YARA-X kini menangkap 7 dari 10 sampel web shell uji (sebelumnya 4): kode berpassword hash, PHP di dalam file gambar, `preg_replace` /e, `extract($_REQUEST)`, nama fungsi yang di-encode, dan launcher b374k/weevely3/c99. Dua rule YARA bawaan tidak lagi berisik: `powershell_download_execute` mengabaikan dokumen dengan blok kode Markdown (perintah instalasi seperti php.new di `AGENTS.md`/`CLAUDE.md`), dan `php_chr_obfuscation` hanya menghitung kode ASCII yang bisa dicetak (32–126) sehingga tabel transliterasi seperti `doctrine/inflector` tidak lagi ditandai. Variabel lingkungan `AZURA_SETTINGS_FILE` memilih file settings terpisah (untuk demo dan screenshot). 136 tests.
 
 **1.4.0** — Engine baru **Retire.js** (Apache-2.0) untuk library JavaScript rentan yang disalin ke proyek (`wwwroot/lib`, `Scripts`, folder vendor), yang tidak terlihat oleh OSV-Scanner. Dijalankan dengan `node.exe` (bukan skrip `.cmd`) dari folder milik Azura, offline dengan data kerentanan lokal yang diperbarui harian seperti signature ClamAV. Satu temuan per salinan library berisi semua advisory dan versi upgrade yang menutup semuanya (proyek uji: 1.719 advisory menjadi 356 temuan, sekitar 9 detik). Temuan di folder `dist`/`build` tetap dilaporkan. Dipasang dari Setup atau `install-deps.ps1 -RetireJs`, di-update/di-repair dari *Settings → Components*. Scan ulang lebih hemat: **CodeQL** hanya menganalisis ulang bila file source bahasanya (atau `.csproj`/`Directory.Packages.props`) ditambah, diubah atau dihapus; perubahan README, gambar atau JSON tidak lagi memicu analisis penuh (sebelumnya bisa ±28 menit). **Semgrep** kini memakai ulang hasil file yang tidak berubah walaupun ada file yang tidak bisa di-parse: catatan yang stabil seperti itu ditampilkan sebagai *Note* dan tetap disimpan, sedangkan peringatan seperti timeout atau file terkunci tetap memaksa scan penuh berikutnya. Saat scan baru dimulai, *File Inventory* dan *Findings* dikosongkan (Findings menampilkan "Scanning…") sampai hasil scan baru masuk, sehingga daftar file dan temuan scan sebelumnya tidak lagi terlihat seolah milik scan yang sedang berjalan; scan lama tetap ada di *Scan History*. Perbaikan: tombol Update untuk DevSkim (dotnet tool) kini muncul di *Components*. Homepage dan screenshot README diperbarui ke tampilan 1.4.0. 132 tests.
 

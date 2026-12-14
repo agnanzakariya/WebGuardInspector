@@ -1047,6 +1047,8 @@ public sealed class SettingsViewModel : PageViewModel
         "devskim" => "Install with: dotnet tool install --global Microsoft.CST.DevSkim.CLI",
         "retire-js" => "Finds vulnerable JavaScript libraries copied into the project (wwwroot/lib, Scripts …). Runs with Node.js; " +
                        "the path above is node.exe. Install it from Setup or with install-deps.ps1 -RetireJs.",
+        "trivy-config" => "Checks Dockerfiles, Kubernetes, Terraform, Helm, CloudFormation and Azure ARM files for misconfigurations, " +
+                          "offline. Remote Terraform modules are never downloaded. Install with: winget install AquaSecurity.Trivy.",
         _ => null,
     };
 
