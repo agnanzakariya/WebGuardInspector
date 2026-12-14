@@ -16,6 +16,7 @@ public static class SecurityEngineCatalog
         new YaraXEngine(runner, options, timeProvider),
         new ClamAvEngine(runner, options, timeProvider),
         new DevSkimEngine(runner, options, timeProvider),
+        new RetireJsEngine(runner, options, timeProvider),
         new CodeQlEngine(runner, options, timeProvider),
     ];
 }

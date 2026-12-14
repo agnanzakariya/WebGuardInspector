@@ -178,6 +178,7 @@ public sealed class LocalFolderScanner : ILocalScanner
 
                 // Decide what this engine has to scan: everything, only the changed files, or nothing at all.
                 IReadOnlyList<SecurityFinding> reused = [];
+                string? cachedNote = null;
                 var partial = false;
                 if (stamp is not null && changed is not null && changedPaths is not null &&
                     previous!.Engines.TryGetValue(engine.Info.Id, out var cached) && cached.Stamp == stamp)
@@ -186,8 +187,13 @@ public sealed class LocalFolderScanner : ILocalScanner
                         .Where(f => inventory.Contains(NormalizePath(f.Location.RelativePath)) && !changedPaths.Contains(NormalizePath(f.Location.RelativePath)))
                         .Select(f => f with { Id = Guid.NewGuid() })
                         .ToArray();
-                    var unchanged = changed.Length == 0 &&
-                                    (incremental!.IncrementalMode != IncrementalScanMode.WholeProjectWhenChanged || previous.Files.Count == readable.Length);
+                    cachedNote = cached.Note;
+                    // Whole-project engines (CodeQL) only care about files they analyse: a changed README is no reason
+                    // for a new analysis, while an added, changed or removed source file is.
+                    var unchanged = incremental!.IncrementalMode == IncrementalScanMode.WholeProjectWhenChanged
+                        ? !changed.Any(f => incremental.IsRelevantFile(f.RelativePath)) &&
+                          !previous.Files.Keys.Any(k => !inventory.Contains(k) && incremental.IsRelevantFile(k))
+                        : changed.Length == 0;
                     if (unchanged)
                     {
                         (reused, partial, request) = (candidates, true, request with { Files = [] });
@@ -231,23 +237,32 @@ public sealed class LocalFolderScanner : ILocalScanner
                 }
 
                 var inScope = result.Findings
-                    .Where(f => IsInScope(f.Location.RelativePath, inventory) && (!partial || changedPaths!.Contains(NormalizePath(f.Location.RelativePath))))
+                    .Where(f => (IsInScope(f.Location.RelativePath, inventory) ||
+                                 engine is IReportsExcludedFolders reports && IsInReportedExcludedFolder(f.Location.RelativePath, root, options.ExcludedDirectories, reports)) &&
+                                (!partial || changedPaths!.Contains(NormalizePath(f.Location.RelativePath))))
                     .ToList();
                 var fresh = inScope.DistinctBy(f => f.Fingerprint, StringComparer.Ordinal).ToList();
                 var kept = result.Succeeded ? fresh.Concat(reused).DistinctBy(f => f.Fingerprint, StringComparer.Ordinal).ToList() : fresh;
                 findings.AddRange(kept);
-                if (stamp is not null && result.Succeeded && result.Error is null) cacheEntries[engine.Info.Id] = new EngineResultCache(stamp, kept);
+                // A stable note (e.g. a file Semgrep cannot parse) does not stop reuse; a warning (timeout, locked file) does.
+                var note = result.Succeeded && result.Error is not null && result.ErrorIsStableNote ? result.Error : null;
+                if (partial && result.Succeeded && result.Error is null) note = cachedNote;
+                if (stamp is not null && result.Succeeded && (result.Error is null || result.ErrorIsStableNote))
+                    cacheEntries[engine.Info.Id] = new EngineResultCache(stamp, kept, note);
 
                 var dropped = result.Findings.Count - inScope.Count;
                 var reuse = !partial || !result.Succeeded
                     ? string.Empty
                     : request.Files.Count == 0
-                        ? $" No file changed since the last scan; {reused.Count} finding(s) reused."
+                        ? changed is { Length: > 0 }
+                            ? $" None of the {changed.Length:N0} changed file(s) is one this engine analyses; {reused.Count} finding(s) reused."
+                            : $" No file changed since the last scan; {reused.Count} finding(s) reused."
                         : $" Scanned {request.Files.Count:N0} changed file(s); {readable.Length - request.Files.Count:N0} unchanged file(s) skipped and {reused.Count} finding(s) reused.";
                 var message = result.Succeeded
                     ? $"{kept.Count} finding(s) in {result.Duration.TotalSeconds:0.0} s." + reuse +
                       (dropped > 0 ? $" {dropped} outside the inventory ignored." : string.Empty) +
-                      (result.Error is null ? string.Empty : " Warning: " + result.Error)
+                      (result.Error is not null ? (result.ErrorIsStableNote ? " Note: " : " Warning: ") + result.Error
+                          : note is not null ? " Note: " + note : string.Empty)
                     : result.Error ?? "Engine failed.";
                 summaries.Add(new EngineRunSummary(engine.Info.Id, engine.Info.DisplayName, result.Succeeded ? "Completed" : "Failed",
                     status.Version, kept.Count, message));
@@ -350,6 +365,23 @@ public sealed class LocalFolderScanner : ILocalScanner
     }
 
     private static string NormalizePath(string path) => path.Replace('\\', '/').Trim('/');
+
+    /// <summary>
+    /// A file inside an excluded folder that the engine may still report (e.g. "dist"): every excluded folder on its path
+    /// must be one the engine names, and the file must exist inside the root.
+    /// </summary>
+    private static bool IsInReportedExcludedFolder(string relativePath, string root, IReadOnlyList<string> excluded, IReportsExcludedFolders engine)
+    {
+        if (string.IsNullOrEmpty(relativePath) || Path.IsPathRooted(relativePath)) return false;
+        var segments = NormalizePath(relativePath).Split('/');
+        if (segments.Any(s => s is ".." or "." or "")) return false;
+        var folders = segments[..^1];
+        var excludedOnPath = folders.Where(s => excluded.Contains(s, StringComparer.OrdinalIgnoreCase)).ToArray();
+        if (excludedOnPath.Length == 0 || !excludedOnPath.All(s => engine.ReportedExcludedFolders.Contains(s, StringComparer.OrdinalIgnoreCase))) return false;
+        var full = Path.GetFullPath(Path.Combine(root, relativePath));
+        var rootFull = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        return full.StartsWith(rootFull, StringComparison.OrdinalIgnoreCase) && File.Exists(full);
+    }
 
     private static bool IsInScope(string relativePath, HashSet<string> inventory)
     {

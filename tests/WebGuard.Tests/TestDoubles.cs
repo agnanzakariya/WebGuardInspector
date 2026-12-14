@@ -20,7 +20,7 @@ internal sealed class FakeProcessRunner(Func<ProcessRunRequest, ProcessRunResult
         new(exitCode, stdout, string.Empty, TimeSpan.FromMilliseconds(5), false, false);
 
     public static bool IsVersionProbe(ProcessRunRequest r) =>
-        r.Arguments is ["--version"] or ["version"] or ["version", "--format=terse"];
+        r.Arguments is ["--version"] or ["version"] or ["version", "--format=terse"] or [_, "--version"];
 }
 
 internal sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider

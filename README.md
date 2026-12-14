@@ -1,4 +1,4 @@
-# Azura — WebGuard Inspector v1.3.1
+# Azura — WebGuard Inspector v1.4.0
 
 **Homepage:** <https://agnanzakariya.github.io/WebGuardInspector/> · **Unduh:** [rilis terbaru](https://github.com/agnanzakariya/WebGuardInspector/releases/latest)
 
@@ -6,7 +6,7 @@
 ikon aplikasi `src/WebGuard.Desktop/Assets/azura.ico` (16–256 px).
 
 Aplikasi desktop Windows (WPF, .NET 10) untuk inspeksi keamanan source code secara lokal.
-Setelah inventory + SHA-256, aplikasi menjalankan engine deteksi (Semgrep, Gitleaks, OSV-Scanner, YARA-X, ClamAV, DevSkim, dan CodeQL opsional) dan lookup
+Setelah inventory + SHA-256, aplikasi menjalankan engine deteksi (Semgrep, Gitleaks, OSV-Scanner, YARA-X, ClamAV, DevSkim, Retire.js, dan CodeQL opsional) dan lookup
 threat intelligence (OSV.dev, CISA KEV, MalwareBazaar, ThreatFox), lalu menampilkan hasilnya di halaman Findings (Phase 2).
 Phase 3 menambahkan AI Analyst dengan model lokal dan server **MCP** lokal untuk agen AI (Claude Code, LM Studio, Cursor, …).
 v0.5 menambahkan **Phase 4 — Second Brain**: setiap scan (termasuk yang aman), temuan, analisis AI dan keputusan validasi
@@ -51,6 +51,7 @@ Alur proses bisnis lengkap (flowchart, tahapan, aturan, peran): [docs/business-p
 | Settings tersimpan di `%LOCALAPPDATA%\WebGuardInspector\settings.json` | Implemented |
 | Engine Semgrep (SAST, rule lokal, `--metrics=off`), Gitleaks (secret, `--redact`), OSV-Scanner (dependency), YARA-X (signature) | Implemented (Phase 2) |
 | DevSkim (linter keamanan Microsoft, banyak bahasa) dan CodeQL opsional (analisis aliran data) lewat pembaca **SARIF** bersama | Implemented (1.3.0) |
+| Retire.js: library JavaScript rentan yang disalin ke proyek (`wwwroot/lib`, `Scripts`, vendor), offline | Implemented (1.4.0) |
 | `ExternalProcessRunner`: path absolut .exe saja, tanpa shell, timeout, batas output; cancel/timeout menghentikan semua proses turunan (Windows Job Object) | Implemented (Phase 2) |
 | Rule bawaan `rules\semgrep` dan `rules\yara`; rule kustom lewat `EngineRulePaths` di settings.json | Implemented (Phase 2) |
 | Finding di luar inventory (folder dikecualikan, path keluar root) dibuang; dedupe per fingerprint | Implemented (Phase 2) |
@@ -77,6 +78,7 @@ Unduh/jalankan `Azura-WebGuard-Inspector-Setup-<versi>.exe` (~70 MB). Installer:
 - menyertakan **Gitleaks, OSV-Scanner dan YARA-X** (`tools\`, lisensi di `tools\licenses`) sehingga langsung jalan offline;
 - menawarkan centang untuk memasang secara online: **Semgrep** (Python 3 via winget bila belum ada, lalu `pip install --user
   semgrep`; tercentang default), **DevSkim** (`dotnet tool`, memasang .NET SDK bila belum ada; tercentang default),
+  **Retire.js** (npm ke folder Azura, memasang Node.js LTS bila belum ada; tercentang default),
   **CodeQL** (opsional, ±700 MB, tidak tercentang), **Claude Code CLI**, **Obsidian**, **LM Studio**. Prosesnya tampil di jendela konsol dan
   dicatat di `%LOCALAPPDATA%\WebGuardInspector\logs\install-deps.log`; bisa diulang lewat Start Menu →
   *Install or repair dependencies*;
@@ -108,7 +110,7 @@ Wizard bisa diulang dari **Settings → Run setup wizard**.
 
 ### Components (Settings)
 
-Kartu **Components** menampilkan versi terpasang dan versi terbaru Semgrep, Gitleaks, OSV-Scanner, YARA-X, ClamAV (beserta database signature-nya), DevSkim, CodeQL dan Claude Code
+Kartu **Components** menampilkan versi terpasang dan versi terbaru Semgrep, Gitleaks, OSV-Scanner, YARA-X, ClamAV (beserta database signature-nya), DevSkim, Retire.js (beserta data kerentanannya), CodeQL dan Claude Code
 (versi terbaru dari GitHub Releases, PyPI, NuGet dan npm; hanya metadata publik yang diminta). Setiap komponen di-update sesuai
 cara pemasangannya, sehingga yang diperbarui selalu salinan yang benar-benar dipakai Azura:
 
@@ -120,6 +122,8 @@ cara pemasangannya, sehingga yang diperbarui selalu salinan yang benar-benar dip
 | ClamAV | `winget upgrade --id Cisco.ClamAV` (MSI di Program Files; minta hak admin) |
 | ClamAV signatures | freshclam dengan konfigurasi Azura; diperbarui otomatis saat start bila lebih dari sehari, unduhan pertama (~110 MB) lewat tombol Update |
 | DevSkim | `dotnet tool update --global Microsoft.CST.DevSkim.CLI` (Repair: uninstall lalu install ulang) |
+| Retire.js | `node npm-cli.js install --prefix %LOCALAPPDATA%\WebGuardInspector\retire --ignore-scripts retire@latest` (npm milik Node.js, bukan `npm.cmd`; Repair: install ulang dengan `--force`) |
+| Retire.js data | `jsrepository-v5.json` dari repositori Retire.js di GitHub, divalidasi sebelum menggantikan file lama; diperbarui otomatis saat start bila lebih dari sehari |
 | CodeQL | Manual: unduh bundle terbaru dan ekstrak ke `%LOCALAPPDATA%\WebGuardInspector\codeql` (atau jalankan `install-deps.ps1 -CodeQL`) |
 | Claude Code | `claude update` |
 | Lainnya | Ditandai *installed manually*; update dengan cara Anda memasangnya |
@@ -198,7 +202,7 @@ src/
   WebGuard.Core          Domain model + semua kontrak (Scanning, Findings, Detection, Intelligence, AI, Knowledge, Reporting)
   WebGuard.Scanner       LocalFolderScanner, JsonReportExporter, InMemoryScanHistoryStore
   WebGuard.Detection     SemgrepEngine, GitleaksEngine, OsvScannerEngine, YaraXEngine, ClamAvEngine, DevSkimEngine,
-                         CodeQlEngine, SarifReader + rule bawaan
+                         RetireJsEngine, CodeQlEngine, SarifReader + rule bawaan
   WebGuard.Intelligence  OSV.dev, CISA KEV, MalwareBazaar, ThreatFox, cache intelligence
   WebGuard.AI            LocalAiSecurityAnalyst, LocalEmbeddingService, OpenAiCompatibleClient, StdioMcpServerHost, ClaudeCodeFixer
   WebGuard.Mcp           Server MCP stdio (WebGuard.Mcp.exe): McpServer, McpToolset, McpAuditLog
@@ -226,6 +230,7 @@ Install engine yang diinginkan; aplikasi mendeteksi .exe otomatis dari PATH, Win
 | YARA-X | `winget install VirusTotal.YARA-X` | Rule bawaan di `rules\yara` (web shell, loader obfuscated, downloader, obfuscation PHP) |
 | ClamAV | `winget install Cisco.ClamAV` (atau centang di Setup) | Antivirus Cisco Talos atas semua file hasil inventory: clamd sementara (127.0.0.1, port acak, DB dimuat sekali) dengan satu klien `clamdscan` per inti CPU (maks. 8), fallback ke `clamscan`. Database signature dikelola Azura di `%LOCALAPPDATA%\WebGuardInspector\clamav\db` (freshclam, tanpa admin) |
 | DevSkim | `dotnet tool install --global Microsoft.CST.DevSkim.CLI` (atau centang di Setup) | Linter keamanan Microsoft (MIT) untuk C#, JS/TS, Python, PHP, Java, C/C++ dan lainnya: kripto lemah, fungsi berbahaya, dll. Output SARIF; Azura membaca baris kode dari file (teredaksi), saran pengganti dan tautan panduan menjadi remediasi |
+| Retire.js | Centang di Setup atau `install-deps.ps1 -RetireJs` (butuh Node.js) | Mengenali library JavaScript yang **disalin langsung** ke proyek (jQuery, jQuery UI, Bootstrap, DataTables, CKEditor, moment.js, …) dari nama file, isi dan hash, lalu mencocokkannya dengan data kerentanan Retire.js. OSV-Scanner hanya membaca lockfile, jadi salinan ini tidak terlihat olehnya. Berjalan **offline**: data disimpan Azura di `%LOCALAPPDATA%\WebGuardInspector\retire` dan diberikan lewat `--jsrepo`, tanpa `--includeOsv`/`--deep`. Satu temuan per salinan library berisi semua advisory (GHSA/CVE ikut dicek ke CISA KEV), severity tertinggi dan versi yang memperbaiki semuanya. Temuan di folder `dist`/`build` tetap dilaporkan (library biasanya ada di `wwwroot/lib/<paket>/dist`), sedangkan `node_modules` tidak (bagian OSV-Scanner) |
 | CodeQL (opsional) | Ekstrak `codeql-bundle-win64.tar.gz` ke `%LOCALAPPDATA%\WebGuardInspector\codeql` (atau `install-deps.ps1 -CodeQL`), lalu nyalakan di *Settings → Engines* | Analisis aliran data lintas fungsi/file untuk C#, Java, JavaScript/TypeScript, Python dan Ruby dengan `--build-mode=none`. CodeQL hanya diberi **salinan berisi file source** (tanpa `.csproj`, `.sln`, `nuget.config`, `pom.xml`, `gradlew`, …), sehingga tidak ada restore/build/skrip proyek yang berjalan. C/C++, Go, Kotlin dan Swift dilewati karena butuh build. Lambat (beberapa menit per bahasa); dilewati bila tidak ada file yang berubah. **Lisensi:** gratis untuk kode open source dan riset; kode privat/komersial butuh lisensi GitHub Advanced Security; tidak dibundel |
 | MalwareBazaar + ThreatFox | Auth-Key gratis dari auth.abuse.ch (satu key untuk keduanya) | Hanya SHA-256 file executable/arsip/script, maks. 200 per scan |
 | CISA KEV | Tidak perlu install | Katalog publik diunduh (tanpa data proyek), cache 24 jam; menandai finding OSV-Scanner |
@@ -315,7 +320,10 @@ Second Brain bukan hanya catatan: pengetahuan di dalamnya dipakai sebelum engine
   hanya hash file dan temuan teredaksi). File dengan SHA-256 yang sama seperti scan sebelumnya tidak dikirim lagi ke Semgrep,
   YARA-X, Gitleaks dan ClamAV; temuannya dipakai ulang. ClamAV hanya menerima daftar file yang berubah; engine lain memindai
   salinan sementara yang berisi file yang berubah saja. Versi engine, rule atau signature ClamAV yang baru membuat semua
-  file di-scan ulang; OSV-Scanner selalu penuh (advisory baru terbit setiap hari).
+  file di-scan ulang; OSV-Scanner dan Retire.js selalu penuh (advisory baru terbit setiap hari). CodeQL menganalisis seluruh
+  proyek, tetapi hanya bila file source bahasanya berubah (README, gambar atau JSON tidak dihitung). Hasil dengan *Note* yang
+  stabil (file yang tidak bisa di-parse Semgrep) tetap dipakai ulang; hasil dengan *Warning* (timeout, file terkunci) tidak.
+  Cache ini terpisah dari vault Obsidian: vault menyimpan keputusan, analisis dan fix, cache menyimpan hasil mentah engine.
 - **Use the Second Brain first**:
   - engine **Second Brain memory** (berjalan paling awal) menandai file yang identik (SHA-256) dengan file yang pernah Anda
     tandai *Confirmed* sebagai malware/pola mencurigakan, di proyek atau path mana pun, tanpa signature engine atau lookup online;
@@ -385,10 +393,12 @@ Lalu buka halaman **Fixing** (di bawah Findings) setelah scan: **Fix with Claude
 
 Azura WebGuard Inspector dirilis di bawah [lisensi MIT](LICENSE). Tool pihak ketiga yang dibundel memakai lisensinya
 masing-masing: Gitleaks (MIT), OSV-Scanner (Apache-2.0) dan YARA-X (BSD-3-Clause), lihat `installer/licenses/`.
-ClamAV (GPL-2.0), Semgrep, DevSkim (MIT), CodeQL (GitHub CodeQL Terms), Claude Code, Obsidian dan LM Studio tidak dibundel;
+ClamAV (GPL-2.0), Semgrep, DevSkim (MIT), Retire.js (Apache-2.0), CodeQL (GitHub CodeQL Terms), Claude Code, Obsidian dan LM Studio tidak dibundel;
 dipasang terpisah sesuai lisensinya.
 
 ## Changelog
+
+**1.4.0** — Engine baru **Retire.js** (Apache-2.0) untuk library JavaScript rentan yang disalin ke proyek (`wwwroot/lib`, `Scripts`, folder vendor), yang tidak terlihat oleh OSV-Scanner. Dijalankan dengan `node.exe` (bukan skrip `.cmd`) dari folder milik Azura, offline dengan data kerentanan lokal yang diperbarui harian seperti signature ClamAV. Satu temuan per salinan library berisi semua advisory dan versi upgrade yang menutup semuanya (proyek uji: 1.719 advisory menjadi 356 temuan, sekitar 9 detik). Temuan di folder `dist`/`build` tetap dilaporkan. Dipasang dari Setup atau `install-deps.ps1 -RetireJs`, di-update/di-repair dari *Settings → Components*. Scan ulang lebih hemat: **CodeQL** hanya menganalisis ulang bila file source bahasanya (atau `.csproj`/`Directory.Packages.props`) ditambah, diubah atau dihapus; perubahan README, gambar atau JSON tidak lagi memicu analisis penuh (sebelumnya bisa ±28 menit). **Semgrep** kini memakai ulang hasil file yang tidak berubah walaupun ada file yang tidak bisa di-parse: catatan yang stabil seperti itu ditampilkan sebagai *Note* dan tetap disimpan, sedangkan peringatan seperti timeout atau file terkunci tetap memaksa scan penuh berikutnya. Saat scan baru dimulai, *File Inventory* dan *Findings* dikosongkan (Findings menampilkan "Scanning…") sampai hasil scan baru masuk, sehingga daftar file dan temuan scan sebelumnya tidak lagi terlihat seolah milik scan yang sedang berjalan; scan lama tetap ada di *Scan History*. Perbaikan: tombol Update untuk DevSkim (dotnet tool) kini muncul di *Components*. Homepage dan screenshot README diperbarui ke tampilan 1.4.0. 132 tests.
 
 **1.3.1** — Filter severity (All, Critical, High, Medium, Low) di bawah judul *Security Findings*, bisa digabung dengan pencarian dan menampilkan jumlah temuan yang terlihat. Tombol engine di *Settings → Engines* kini langsung tersimpan tanpa menekan Save, sehingga CodeQL yang dinyalakan langsung ikut di scan berikutnya. 122 tests.
 

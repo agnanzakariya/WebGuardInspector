@@ -21,7 +21,7 @@ namespace WebGuard.Detection;
 /// It is therefore never bundled; the user installs the CodeQL bundle (CLI + query packs) themselves.
 /// </summary>
 public sealed partial class CodeQlEngine(IExternalProcessRunner runner, Func<string, ExternalToolOptions>? options = null, TimeProvider? timeProvider = null)
-    : ExternalToolEngine(runner, options, timeProvider)
+    : ExternalToolEngine(runner, options, timeProvider), IIncrementalSecurityEngine
 {
     public const string Id = "codeql";
 
@@ -44,6 +44,20 @@ public sealed partial class CodeQlEngine(IExternalProcessRunner runner, Func<str
     public override IncrementalScanMode IncrementalMode => IncrementalScanMode.WholeProjectWhenChanged;
 
     private static readonly SarifOptions Sarif = new(TitleFromRule: true);
+
+    /// <summary>
+    /// Source files of the analysed languages, the languages that need a build (they change the note) and the project
+    /// files Azura reads package names from. Other changes (README, images, JSON data) do not start a new analysis.
+    /// </summary>
+    public bool IsRelevantFile(string relativePath)
+    {
+        var extension = Path.GetExtension(relativePath);
+        var name = Path.GetFileName(relativePath);
+        return Languages.Any(l => l.Extensions.Contains(extension, StringComparer.OrdinalIgnoreCase)) ||
+               NeedsBuild.Any(n => n.Extensions.Contains(extension, StringComparer.OrdinalIgnoreCase)) ||
+               extension.Equals(".csproj", StringComparison.OrdinalIgnoreCase) ||
+               name.Equals("Directory.Packages.props", StringComparison.OrdinalIgnoreCase);
+    }
 
     /// <summary>Generated bundles and data files this large add time, not findings.</summary>
     private const long MaxSourceFileBytes = 5L * 1024 * 1024;
@@ -99,10 +113,10 @@ public sealed partial class CodeQlEngine(IExternalProcessRunner runner, Func<str
         var skipped = NeedsBuild.Where(n => paths.Any(p => n.Extensions.Contains(Path.GetExtension(p), StringComparer.OrdinalIgnoreCase)))
             .Select(n => n.Display).ToArray();
         if (skipped.Length > 0)
-            invocation.Warnings.Add($"{string.Join(", ", skipped)} code is not analysed: CodeQL needs to build it, and Azura never builds scanned projects.");
+            invocation.Notes.Add($"{string.Join(", ", skipped)} code is not analysed: CodeQL needs to build it, and Azura never builds scanned projects.");
         if (languages.Count == 0)
         {
-            invocation.Warnings.Add("No C#, Java, JavaScript/TypeScript, Python or Ruby files to analyse.");
+            invocation.Notes.Add("No C#, Java, JavaScript/TypeScript, Python or Ruby files to analyse.");
             return [];
         }
 

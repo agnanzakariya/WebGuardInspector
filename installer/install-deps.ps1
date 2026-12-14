@@ -8,6 +8,8 @@
     -Semgrep     Python 3 (winget, if missing) + Semgrep in Azura's own Python environment
                  (%LOCALAPPDATA%\WebGuardInspector\python\semgrep), isolated from other Python packages
     -DevSkim     DevSkim (Microsoft, MIT) as a .NET global tool; the .NET SDK is installed with winget if missing
+    -RetireJs    Retire.js (Apache-2.0) with npm into %LOCALAPPDATA%\WebGuardInspector\retire, plus its vulnerability data;
+                 Node.js LTS is installed with winget if missing
     -CodeQL      CodeQL bundle (CLI + query packs, about 700 MB) from GitHub's codeql-action releases, SHA-256 checked,
                  extracted to %LOCALAPPDATA%\WebGuardInspector\codeql. CodeQL is free for open-source code and academic
                  research; analysing private or commercial code needs a GitHub Advanced Security licence.
@@ -24,6 +26,7 @@
 param(
   [switch]$Semgrep,
   [switch]$DevSkim,
+  [switch]$RetireJs,
   [switch]$CodeQL,
   [switch]$ClamAV,
   [switch]$ClaudeCode,
@@ -138,6 +141,36 @@ if ($DevSkim) {
     $results['DevSkim'] = 'skipped: .NET SDK is not available'
   }
   Write-Log "DevSkim: $($results['DevSkim'])"
+}
+
+if ($RetireJs) {
+  Write-Step 'Retire.js (vulnerable JavaScript libraries)'
+  $node = Get-Command node -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -First 1
+  if (-not $node) {
+    Write-Log 'Node.js not found.'
+    if (Install-WingetPackage 'OpenJS.NodeJS.LTS' 'Node.js LTS') { $node = Join-Path $env:ProgramFiles 'nodejs\node.exe' }
+  }
+  $npmCli = if ($node) { Join-Path (Split-Path $node) 'node_modules\npm\bin\npm-cli.js' } else { $null }
+  if ($node -and (Test-Path $node) -and (Test-Path $npmCli)) {
+    $retireHome = Join-Path $env:LOCALAPPDATA 'WebGuardInspector\retire'
+    New-Item -ItemType Directory -Force -Path $retireHome | Out-Null
+    # npm-cli.js through node.exe (no .cmd shim); install scripts are not run.
+    & $node $npmCli install --prefix $retireHome --ignore-scripts --no-fund --no-audit retire@latest
+    if ($LASTEXITCODE -eq 0) {
+      try {
+        Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/RetireJS/retire.js/master/repository/jsrepository-v5.json' `
+          -OutFile (Join-Path $retireHome 'jsrepository-v5.json') -UseBasicParsing
+        $results['Retire.js'] = "installed in $retireHome"
+      } catch {
+        $results['Retire.js'] = "installed, but the vulnerability data could not be downloaded (use Settings > Components > Update): $($_.Exception.Message)"
+      }
+    } else {
+      $results['Retire.js'] = "failed (npm exit code $LASTEXITCODE)"
+    }
+  } else {
+    $results['Retire.js'] = 'skipped: Node.js is not available'
+  }
+  Write-Log "Retire.js: $($results['Retire.js'])"
 }
 
 if ($CodeQL) {

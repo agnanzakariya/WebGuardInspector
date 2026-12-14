@@ -152,8 +152,14 @@ public sealed class JsonSettingsStore(string filePath) : ISettingsStore
         Converters = { new JsonStringEnumConverter() },
     };
 
-    public static string DefaultPath => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WebGuardInspector", "settings.json");
+    /// <summary>
+    /// %LOCALAPPDATA%\WebGuardInspector\settings.json, or the absolute path in AZURA_SETTINGS_FILE (a separate profile for
+    /// demos and screenshots that leaves the everyday settings, vault and keys alone).
+    /// </summary>
+    public static string DefaultPath =>
+        Environment.GetEnvironmentVariable("AZURA_SETTINGS_FILE") is { Length: > 0 } custom && Path.IsPathFullyQualified(custom)
+            ? custom
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WebGuardInspector", "settings.json");
 
     public string FilePath { get; } = filePath;
 

@@ -16,6 +16,7 @@ namespace WebGuard.Intelligence;
 /// <item>installed with winget: <c>winget upgrade --id …</c>;</item>
 /// <item>Semgrep installed with pip: <c>python -m pip install --upgrade semgrep</c> with the Python that owns it;</item>
 /// <item>DevSkim (a .NET global tool): <c>dotnet tool update --global …</c>;</item>
+/// <item>Retire.js (npm, in Azura's own folder): <c>node npm-cli.js install --prefix … retire@latest --ignore-scripts</c>;</item>
 /// <item>Claude Code: <c>claude update</c>.</item>
 /// </list>
 /// Version lookups only read public metadata (GitHub releases, PyPI, npm); no project data is sent.
@@ -43,6 +44,11 @@ public sealed partial class ComponentUpdateService(HttpClient http, IExternalPro
         string? PyPiPackage = null, string? NpmPackage = null, string? ProgramFilesFolder = null, string? NuGetTool = null, string? ManualHint = null);
 
     public const string DevSkimPackage = "Microsoft.CST.DevSkim.CLI";
+    public const string RetireJsPackage = "retire";
+
+    /// <summary>Azura's own copy of Retire.js (same folder as ExecutableLocator.RetireJsHome in WebGuard.Detection).</summary>
+    private static string RetireJsHome => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WebGuardInspector", "retire");
 
     private static readonly Spec[] Specs =
     [
@@ -56,6 +62,8 @@ public sealed partial class ComponentUpdateService(HttpClient http, IExternalPro
         new("codeql", "codeql.exe", "github/codeql-cli-binaries",
             ManualHint: "Download codeql-bundle-win64.tar.gz from github.com/github/codeql-action/releases and extract it to " +
                         @"%LOCALAPPDATA%\WebGuardInspector\codeql (free for open-source code and research; private code needs a GitHub Advanced Security licence)"),
+        new("retire-js", "node.exe", NpmPackage: RetireJsPackage,
+            ManualHint: "Install Node.js (winget install OpenJS.NodeJS.LTS), then run install-deps.ps1 -RetireJs or Setup again"),
         new("claude-code", "claude.exe", NpmPackage: "@anthropic-ai/claude-code"),
     ];
 
@@ -76,8 +84,8 @@ public sealed partial class ComponentUpdateService(HttpClient http, IExternalPro
         var age = state.UpdatedUtc is { } at ? _time.GetUtcNow() - at : (TimeSpan?)null;
         var due = !state.Present || age is null || age > SignatureMaxAge;
         var source = state.UpdaterAvailable ? ComponentSource.SignatureUpdater : ComponentSource.Missing;
-        var note = !state.UpdaterAvailable ? "Install ClamAV first; its freshclam downloads the signatures."
-            : !state.Present ? "Not downloaded yet (about 110 MB from database.clamav.net). Press Update."
+        var note = !state.UpdaterAvailable ? database.UpdaterMissingNote
+            : !state.Present ? database.NotDownloadedNote
             : null;
         return new ComponentState(database.Id, database.Name, state.Present ? state.Description : null,
             state.UpdatedUtc?.ToString("yyyy-MM-dd HH:mm 'UTC'", System.Globalization.CultureInfo.InvariantCulture),
@@ -122,6 +130,7 @@ public sealed partial class ComponentUpdateService(HttpClient http, IExternalPro
                 ComponentSource.Winget => "Repair reinstalls it with winget (Windows may ask for administrator permission).",
                 ComponentSource.Pip => "Repair reinstalls it with pip.",
                 ComponentSource.DotnetTool => "Repair reinstalls it with dotnet tool.",
+                ComponentSource.NpmLocal => "Repair reinstalls it with npm in Azura's folder.",
                 ComponentSource.Bundled => "Repair downloads it again from its official GitHub release (SHA-256 checked).",
                 _ => "Reinstall it the way you installed it.",
             };
@@ -181,6 +190,7 @@ public sealed partial class ComponentUpdateService(HttpClient http, IExternalPro
             ComponentSource.Winget => await UpdateWithWingetAsync(spec, component, progress, cancellationToken).ConfigureAwait(false),
             ComponentSource.Pip => await UpdateWithPipAsync(spec, component, progress, cancellationToken).ConfigureAwait(false),
             ComponentSource.DotnetTool => await DotnetToolAsync(spec, component, ["update", "--global", spec.NuGetTool!], "updated", progress, cancellationToken).ConfigureAwait(false),
+            ComponentSource.NpmLocal => await NpmLocalAsync(component, "latest", false, progress, cancellationToken).ConfigureAwait(false),
             ComponentSource.ClaudeUpdater => await UpdateClaudeAsync(component, progress, cancellationToken).ConfigureAwait(false),
             _ => throw new InvalidOperationException($"{component.Name} was not installed by a method Azura can update."),
         };
@@ -224,6 +234,8 @@ public sealed partial class ComponentUpdateService(HttpClient http, IExternalPro
             case ComponentSource.DotnetTool when spec.NuGetTool is not null:
                 await DotnetToolAsync(spec, component, ["uninstall", "--global", spec.NuGetTool], "removed", progress, cancellationToken).ConfigureAwait(false);
                 return await DotnetToolAsync(spec, component, ["install", "--global", spec.NuGetTool], "reinstalled", progress, cancellationToken).ConfigureAwait(false);
+            case ComponentSource.NpmLocal:
+                return await NpmLocalAsync(component, component.InstalledVersion ?? "latest", true, progress, cancellationToken).ConfigureAwait(false);
             default:
                 throw new InvalidOperationException($"{component.Name} was not installed by a method Azura can repair; reinstall it by hand.");
         }
@@ -356,6 +368,27 @@ public sealed partial class ComponentUpdateService(HttpClient http, IExternalPro
         return $"{component.Name} {done} with dotnet tool.";
     }
 
+    /// <summary>
+    /// Installs Retire.js into Azura's own folder with the npm that comes with node.exe (npm-cli.js, never npm.cmd).
+    /// Install scripts are not run; Retire.js has none.
+    /// </summary>
+    private async Task<string> NpmLocalAsync(ComponentState component, string version, bool force, IProgress<string>? progress,
+        CancellationToken cancellationToken)
+    {
+        var node = component.ExecutablePath ?? throw new InvalidOperationException("node.exe was not found. Install Node.js first.");
+        var npm = Path.Combine(Path.GetDirectoryName(node)!, "node_modules", "npm", "bin", "npm-cli.js");
+        if (!File.Exists(npm)) throw new InvalidOperationException($"npm was not found next to {node}. Reinstall Node.js.");
+        var home = RetireJsHome;
+        Directory.CreateDirectory(home);
+        progress?.Report($"npm install {RetireJsPackage}@{version}…");
+        string[] args = [npm, "install", "--prefix", home, "--ignore-scripts", "--no-fund", "--no-audit", .. (force ? new[] { "--force" } : []),
+            $"{RetireJsPackage}@{version}"];
+        var result = await RunAsync(node, args, home, cancellationToken).ConfigureAwait(false);
+        if (result.ExitCode != 0)
+            throw new InvalidOperationException($"npm could not install {component.Name} (exit code {result.ExitCode}): {LastLine(result.StandardError.Length > 0 ? result.StandardError : result.StandardOutput)}");
+        return $"{component.Name} {(force ? "reinstalled" : "updated")} with npm.";
+    }
+
     /// <summary>dotnet.exe from DOTNET_ROOT, Program Files or PATH (absolute paths only).</summary>
     internal static string? FindDotnet()
     {
@@ -419,6 +452,10 @@ public sealed partial class ComponentUpdateService(HttpClient http, IExternalPro
         var path = component.ExecutablePath;
         if (string.IsNullOrEmpty(path) || !File.Exists(path)) return ComponentSource.Missing;
         if (component.Id == "claude-code") return ComponentSource.ClaudeUpdater;
+        if (component.Id == "retire-js")
+            return File.Exists(Path.Combine(RetireJsHome, "node_modules", "retire", "lib", "cli.js"))
+                ? ComponentSource.NpmLocal
+                : ComponentSource.Missing;
         if (spec is { NuGetTool: not null } && path.Contains(@"\.dotnet\tools\", StringComparison.OrdinalIgnoreCase)) return ComponentSource.DotnetTool;
         if (spec is { Asset: not null } && IsUnder(path, bundledToolsFolder)) return ComponentSource.Bundled;
         if (spec is { WingetId: not null } && path.Contains(@"\Microsoft\WinGet\", StringComparison.OrdinalIgnoreCase)) return ComponentSource.Winget;

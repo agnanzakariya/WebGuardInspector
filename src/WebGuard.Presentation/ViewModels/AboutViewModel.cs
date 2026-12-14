@@ -101,6 +101,7 @@ public sealed class AboutViewModel : ObservableObject
             License("Semgrep CE", "LGPL-2.1", "Installed separately (pip)", null, "https://github.com/semgrep/semgrep/blob/develop/LICENSE"),
             License("ClamAV", "GPL-2.0", "Installed separately (winget Cisco.ClamAV); signatures from Cisco Talos", null,
                 "https://github.com/Cisco-Talos/clamav/blob/main/COPYING.txt"),
+            License("Retire.js", "Apache-2.0", "Installed separately with npm into Azura's folder (retire); vulnerability data from the Retire.js repository", null, "https://github.com/RetireJS/retire.js/blob/master/LICENSE.md"),
             License("DevSkim", "MIT", "Installed separately (dotnet tool Microsoft.CST.DevSkim.CLI)", null, "https://github.com/microsoft/DevSkim/blob/main/LICENSE.txt"),
             License("CodeQL", "GitHub CodeQL Terms", "Optional, installed separately; free for open-source code and research, private code needs GitHub Advanced Security",
                 null, "https://github.com/github/codeql-cli-binaries/blob/main/LICENSE.md"),

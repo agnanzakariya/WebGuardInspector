@@ -53,14 +53,19 @@ public sealed partial class SemgrepEngine(IExternalProcessRunner runner, Func<st
             invocation.Warnings.Add($"Skipped {skipped.Count} unreadable file(s) (locked or access denied): {string.Join(", ", skipped)}.");
 
         // 0 = clean, 1 = findings (with --error), 2+ = errors. Keep whatever results were produced and report the errors.
-        var errors = result.StandardOutput.Length > 0 ? ReadErrors(result.StandardOutput) : null;
+        var details = result.StandardOutput.Length > 0 ? ReadErrorDetails(result.StandardOutput) : null;
+        var errors = details?.Select(d => d.Message).ToArray();
         if (errors is null)
             throw new EngineRunException("Semgrep failed (" + Describe(result) + ").");
         var findings = Parse(result.StandardOutput, invocation.Request.RootFolder, Time.GetUtcNow(), invocation.RulePaths);
         if (result.ExitCode is not (0 or 1) && findings.Count == 0)
-            throw new EngineRunException($"Semgrep failed (exit code {result.ExitCode}): " + (errors.Count > 0 ? errors[0] : Describe(result)));
-        if (errors.Count > 0)
-            invocation.Warnings.Add($"Semgrep reported {errors.Count} error(s); results may be incomplete. First: {errors[0]}");
+            throw new EngineRunException($"Semgrep failed (exit code {result.ExitCode}): " + (errors.Length > 0 ? errors[0] : Describe(result)));
+        if (details!.Count > 0)
+        {
+            // Files Semgrep cannot parse fail the same way every time; timeouts and crashes may not.
+            var text = $"Semgrep reported {details.Count} error(s); results may be incomplete. First: {details[0].Message}";
+            (details.All(d => d.IsParseError) ? invocation.Notes : invocation.Warnings).Add(text);
+        }
         return findings;
     }
 
@@ -83,7 +88,12 @@ public sealed partial class SemgrepEngine(IExternalProcessRunner runner, Func<st
     private static partial System.Text.RegularExpressions.Regex PermissionDenied();
 
     /// <summary>Error summaries from Semgrep JSON output, or null when the output is not Semgrep JSON at all.</summary>
-    public static IReadOnlyList<string>? ReadErrors(string json)
+    public static IReadOnlyList<string>? ReadErrors(string json) => ReadErrorDetails(json)?.Select(d => d.Message).ToArray();
+
+    /// <summary>One Semgrep error; <paramref name="IsParseError"/> for files it cannot parse (same result on every run).</summary>
+    public sealed record SemgrepError(string Message, bool IsParseError);
+
+    public static IReadOnlyList<SemgrepError>? ReadErrorDetails(string json)
     {
         try
         {
@@ -94,7 +104,11 @@ public sealed partial class SemgrepEngine(IExternalProcessRunner runner, Func<st
                 {
                     var message = (e.GetString("message") ?? e.GetString("type") ?? "unknown error").Split('\n')[0].Trim();
                     var path = e.GetString("path");
-                    return path is null ? message : $"{message} ({path})";
+                    // "type" is a string ("Syntax error") or a list (["PartialParsing", [...]]).
+                    var type = e.TryGetProperty("type", out var t) ? t.GetRawText() : string.Empty;
+                    var parse = type.Contains("Syntax", StringComparison.OrdinalIgnoreCase) || type.Contains("Lexical", StringComparison.OrdinalIgnoreCase) ||
+                                type.Contains("Pars", StringComparison.OrdinalIgnoreCase);
+                    return new SemgrepError(path is null ? message : $"{message} ({path})", parse);
                 })
                 .ToArray();
         }

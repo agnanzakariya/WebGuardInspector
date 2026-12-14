@@ -36,6 +36,10 @@ public static class ExecutableLocator
     public static string CodeQlHome => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WebGuardInspector", "codeql");
 
+    /// <summary>Azura's own copy of Retire.js (npm install --prefix) and its vulnerability data file.</summary>
+    public static string RetireJsHome => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WebGuardInspector", "retire");
+
     public static IEnumerable<string> DefaultSearchDirectories()
     {
         // First: tools in Azura's own isolated environments win over copies in shared installations.
@@ -76,6 +80,7 @@ public static class ExecutableLocator
                 yield return Path.Combine(version, "Scripts");
         }
         yield return Path.Combine(programFiles, "ClamAV");   // ClamAV's MSI (winget Cisco.ClamAV)
+        yield return Path.Combine(programFiles, "nodejs");   // Node.js MSI (winget OpenJS.NodeJS.LTS), runs Retire.js
         yield return Path.Combine(programFiles, "WebGuardInspector", "tools");
         yield return Path.Combine(AppContext.BaseDirectory, "tools");
     }

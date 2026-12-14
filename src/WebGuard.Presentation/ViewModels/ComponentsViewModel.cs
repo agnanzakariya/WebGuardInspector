@@ -55,8 +55,11 @@ public sealed class ComponentRowViewModel : ObservableObject
         ComponentSource.Winget => "winget",
         ComponentSource.Pip => "pip (Python)",
         ComponentSource.ClaudeUpdater => "claude update",
-        ComponentSource.SignatureUpdater => "freshclam (Azura's database, updated daily)",
+        ComponentSource.SignatureUpdater => State.Id == "clamav-db"
+            ? "freshclam (Azura's database, updated daily)"
+            : "GitHub download (Azura's copy, updated daily)",
         ComponentSource.DotnetTool => "dotnet tool (NuGet)",
+        ComponentSource.NpmLocal => "npm (Azura's own folder)",
         ComponentSource.Manual => "installed manually",
         _ => "not installed",
     };

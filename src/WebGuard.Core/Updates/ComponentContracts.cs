@@ -15,6 +15,8 @@ public enum ComponentSource
     SignatureUpdater,
     /// <summary>A .NET global tool: "dotnet tool update --global".</summary>
     DotnetTool,
+    /// <summary>An npm package Azura installed in its own folder (Retire.js): "npm install --prefix … pkg@latest".</summary>
+    NpmLocal,
     /// <summary>Installed some other way; updated by hand.</summary>
     Manual,
     /// <summary>Not installed.</summary>
@@ -38,11 +40,12 @@ public sealed record ComponentState(
     bool NeedsRepair = false)
 {
     /// <summary>A broken installation that Azura can reinstall the way it was installed.</summary>
-    public bool CanRepair => NeedsRepair && Source is ComponentSource.Bundled or ComponentSource.Winget or ComponentSource.Pip or ComponentSource.DotnetTool;
+    public bool CanRepair => NeedsRepair && Source is ComponentSource.Bundled or ComponentSource.Winget or ComponentSource.Pip or ComponentSource.DotnetTool
+        or ComponentSource.NpmLocal;
 
     /// <summary>Update can be done from the app (not for manual installs or when the latest version is unknown).</summary>
     public bool CanUpdate => UpdateAvailable && Source is ComponentSource.Bundled or ComponentSource.Winget or ComponentSource.Pip
-        or ComponentSource.ClaudeUpdater or ComponentSource.SignatureUpdater;
+        or ComponentSource.ClaudeUpdater or ComponentSource.SignatureUpdater or ComponentSource.DotnetTool or ComponentSource.NpmLocal;
 }
 
 public interface IComponentUpdater
@@ -68,4 +71,10 @@ public interface ISignatureDatabase
     string Name { get; }
     SignatureDatabaseState Inspect();
     Task<string> UpdateAsync(CancellationToken cancellationToken);
+
+    /// <summary>Shown when the program that uses or updates the database is not installed.</summary>
+    string UpdaterMissingNote => "Install the engine first.";
+
+    /// <summary>Shown before the first download.</summary>
+    string NotDownloadedNote => "Not downloaded yet. Press Update.";
 }

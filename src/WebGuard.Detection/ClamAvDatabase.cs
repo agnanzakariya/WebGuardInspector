@@ -127,6 +127,8 @@ public sealed class ClamAvSignatureDatabase(IExternalProcessRunner runner, Func<
 
     public string Id => "clamav-db";
     public string Name => "ClamAV signatures";
+    public string UpdaterMissingNote => "Install ClamAV first; its freshclam downloads the signatures.";
+    public string NotDownloadedNote => "Not downloaded yet (about 110 MB from database.clamav.net). Press Update.";
 
     public WebGuard.Core.Updates.SignatureDatabaseState Inspect()
     {

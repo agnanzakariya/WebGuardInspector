@@ -11,10 +11,17 @@ namespace WebGuard.Detection;
 /// <summary>Raised by an adapter when the tool ran but its result cannot be used (bad exit code, unparsable output).</summary>
 public sealed class EngineRunException(string message) : Exception(message);
 
-/// <summary>Resolved inputs for one engine run. Adapters add non-fatal problems to <see cref="Warnings"/>.</summary>
+/// <summary>
+/// Resolved inputs for one engine run. Adapters add non-fatal problems to <see cref="Warnings"/> (the result is not reused
+/// on the next scan) and remarks that do not change while the files stay the same to <see cref="Notes"/> (it is).
+/// </summary>
 public sealed record EngineInvocation(string ExecutablePath, string? Version, IReadOnlyList<string> RulePaths, EngineScanRequest Request)
 {
+    /// <summary>Problems that may be gone next time (timeouts, locked files): the result is not cached.</summary>
     public List<string> Warnings { get; } = [];
+
+    /// <summary>Remarks that stay the same while the files do (syntax errors in a file, languages that need a build).</summary>
+    public List<string> Notes { get; } = [];
 }
 
 /// <summary>
@@ -53,6 +60,12 @@ public abstract partial class ExternalToolEngine : ISecurityEngine, IIncremental
 
     /// <summary>Something besides the executable the engine needs (e.g. a signature database); null when all is there.</summary>
     protected virtual string? MissingPrerequisite() => null;
+
+    /// <summary>
+    /// For tools run by an interpreter (e.g. node.exe + a script): the message when the tool itself is missing although
+    /// the interpreter was found. Checked before the version probe, so the status says "not installed".
+    /// </summary>
+    protected virtual string? MissingTool() => null;
 
     /// <summary>Status text when the engine is ready; the executable path by default.</summary>
     protected virtual string ReadyMessage(string executablePath) => executablePath;
@@ -105,6 +118,7 @@ public abstract partial class ExternalToolEngine : ISecurityEngine, IIncremental
         var (path, error) = ResolveExecutable(options);
         if (path is null)
             return new EngineStatus(error is null ? EngineAvailability.NotInstalled : EngineAvailability.Error, null, null, error ?? InstallHint);
+        if (MissingTool() is { } notInstalled) return new EngineStatus(EngineAvailability.NotInstalled, null, null, notInstalled);
 
         if (BundledRulesFolder is not null && ResolveRules(options).Length == 0)
             return new EngineStatus(EngineAvailability.Error, null, path, "No rule files found. Configure a rules folder in settings.json.");
@@ -128,6 +142,7 @@ public abstract partial class ExternalToolEngine : ISecurityEngine, IIncremental
         var options = _options(Info.Id);
         var (path, error) = options.Enabled ? ResolveExecutable(options) : (null, options.DisabledReason ?? "Disabled in Settings.");
         if (path is null) return Failed(error ?? InstallHint, sw.Elapsed);
+        if (MissingTool() is { } notInstalled) return Failed(notInstalled, sw.Elapsed);
 
         try
         {
@@ -136,8 +151,9 @@ public abstract partial class ExternalToolEngine : ISecurityEngine, IIncremental
             var version = await ProbeVersionAsync(path, cancellationToken).ConfigureAwait(false);
             var invocation = new EngineInvocation(path, version, ResolveRules(options), request);
             var findings = await RunAsync(invocation, cancellationToken).ConfigureAwait(false);
+            var remarks = invocation.Notes.Concat(invocation.Warnings).ToArray();
             return new EngineScanResult(Info.Id, true, findings, sw.Elapsed, null,
-                invocation.Warnings.Count == 0 ? null : string.Join(" ", invocation.Warnings));
+                remarks.Length == 0 ? null : string.Join(" ", remarks), ErrorIsStableNote: invocation.Warnings.Count == 0);
         }
         catch (Exception ex) when (ex is EngineRunException or IOException or System.ComponentModel.Win32Exception or System.Text.Json.JsonException)
         {

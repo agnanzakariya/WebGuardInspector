@@ -81,6 +81,9 @@ public sealed class ScanWorkspaceViewModel : ObservableObject, IDisposable
 
     public event EventHandler<ScanReport>? ScanCompleted;
 
+    /// <summary>A new scan began: pages showing the previous scan's results clear them.</summary>
+    public event EventHandler? ScanStarted;
+
     public ICommand BrowseCommand { get; }
     public ICommand ClearFolderCommand { get; }
     public AsyncRelayCommand StartScanCommand { get; }
@@ -197,7 +200,9 @@ public sealed class ScanWorkspaceViewModel : ObservableObject, IDisposable
         var folder = FolderPath;
         _settings.Update(s => s with { LastFolder = folder });
         _cts = new CancellationTokenSource();
+        ClearResults();
         IsScanning = true;
+        ScanStarted?.Invoke(this, EventArgs.Empty);
         ProgressPercent = 0;
         ProgressText = "Discovering files…";
         CurrentFile = string.Empty;
@@ -318,6 +323,32 @@ public sealed class ScanWorkspaceViewModel : ObservableObject, IDisposable
             if (match is not null) result[f.Fingerprint] = match.Status;
         }
         return result;
+    }
+
+    /// <summary>
+    /// Empties the file inventory when a new scan starts, so files of the previous scan are never shown as if they
+    /// belonged to the new one. The previous report stays in Scan History.
+    /// </summary>
+    private void ClearResults()
+    {
+        _report = null;
+        _allFiles.Clear();
+        Insights = [];
+        FilesDeltaText = string.Empty;
+        FilesDeltaTone = StatusTone.Neutral;
+        SelectedFile = null;
+        Files = [];
+        foreach (var name in new[]
+        {
+            nameof(Report), nameof(HasReport), nameof(HasNoReport), nameof(TotalFilesText), nameof(TotalSizeText),
+            nameof(HashedFilesText), nameof(HashedPercentText), nameof(HashedCaption), nameof(ErrorCount),
+            nameof(LastScanText), nameof(LastScanCaption), nameof(InventoryCaption),
+        })
+        {
+            OnPropertyChanged(name);
+        }
+        RaiseStepChanges();
+        RefreshCommands();
     }
 
     internal void LoadReport(ScanReport report, ScanReport? previous)

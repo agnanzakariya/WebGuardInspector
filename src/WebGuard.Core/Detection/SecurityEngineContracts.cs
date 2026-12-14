@@ -45,7 +45,8 @@ public sealed record EngineScanResult(
     IReadOnlyList<SecurityFinding> Findings,
     TimeSpan Duration,
     string? RawReportPath,
-    string? Error);
+    string? Error,
+    bool ErrorIsStableNote = false);
 
 /// <summary>
 /// Adapter around one deterministic detection tool (Semgrep, Gitleaks, OSV-Scanner, YARA-X, Roslyn).
@@ -115,6 +116,16 @@ public enum IncrementalScanMode
 }
 
 /// <summary>
+/// An engine whose findings are also kept inside some excluded folders. Retire.js: third-party libraries ship in
+/// "dist" and "build" folders (wwwroot/lib/jquery/dist/jquery.min.js), which are excluded as build output otherwise.
+/// </summary>
+public interface IReportsExcludedFolders
+{
+    /// <summary>Excluded folder names (e.g. "dist") whose files this engine may still report.</summary>
+    IReadOnlyCollection<string> ReportedExcludedFolders { get; }
+}
+
+/// <summary>
 /// An engine whose result for a file depends only on that file's bytes and the engine's configuration, so the
 /// findings of unchanged files can be reused from the previous scan.
 /// </summary>
@@ -127,6 +138,13 @@ public interface IIncrementalSecurityEngine
     /// Cached findings are reused only while it is unchanged. Null when it cannot be determined (no reuse).
     /// </summary>
     string? ConfigurationStamp(EngineStatus status);
+
+    /// <summary>
+    /// Whether a change of this file can change the result. Only used with <see cref="IncrementalScanMode.WholeProjectWhenChanged"/>:
+    /// the whole project is analysed again only when such a file was added, changed or removed (CodeQL: its languages'
+    /// source files and project files, not README.md or images).
+    /// </summary>
+    bool IsRelevantFile(string relativePath) => true;
 }
 
 /// <summary>

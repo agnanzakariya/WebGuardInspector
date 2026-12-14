@@ -128,7 +128,7 @@ public partial class App : Application
         var components = new ComponentsViewModel(engines, catalog,
             new ComponentUpdateService(componentHttp, processRunner, Path.Combine(AppContext.BaseDirectory, "tools"),
                 () => ExecutableLocator.Find(["winget"]),
-                [new ClamAvSignatureDatabase(processRunner, () => ClamscanPath(settings.Current))]),
+                [new ClamAvSignatureDatabase(processRunner, () => ClamscanPath(settings.Current)), new RetireJsDatabase(componentHttp)]),
             claudeFixer, dialogs);
 
         return new ShellViewModel(

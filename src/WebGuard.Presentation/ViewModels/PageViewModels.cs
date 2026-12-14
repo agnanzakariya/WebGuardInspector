@@ -58,6 +58,7 @@ public sealed class FindingsViewModel : PageViewModel, IDisposable
     private FindingItemViewModel? _selected;
     private string _searchText = string.Empty;
     private string _severityFilter = "All";
+    private bool _isScanInProgress;
     private IReadOnlyList<SecurityFinding> _all = [];
     private ScanReport? _report;
     private readonly IAiSecurityAnalyst? _analyst;
@@ -351,11 +352,14 @@ public sealed class FindingsViewModel : PageViewModel, IDisposable
 
     private bool AnyEngineCompleted => _report?.Engines.Any(e => e.Outcome == "Completed") == true;
 
-    public string EmptyTitle => _report is null ? "No scan yet"
+    public string EmptyTitle => IsScanInProgress ? "Scanning…"
+        : _report is null ? "No scan yet"
         : _all.Count > 0 ? "No findings match the filter"
         : AnyEngineCompleted ? "No findings" : "No security engine ran";
 
-    public string EmptyMessage => _report is null
+    public string EmptyMessage => IsScanInProgress
+        ? "The findings of the new scan appear here when it finishes. Earlier scans are in Scan History."
+        : _report is null
         ? "Run a scan. Semgrep (SAST), Gitleaks (secrets), OSV-Scanner (dependencies), YARA-X (signatures) and the " +
           "MalwareBazaar hash lookup report here with severity, evidence and remediation."
         : _all.Count > 0
@@ -364,9 +368,39 @@ public sealed class FindingsViewModel : PageViewModel, IDisposable
             ? "The engines that ran found nothing in the inventoried files. Engines that did not run are listed below with the reason."
             : "Install at least one engine (or set its executable path in Settings) and scan again. The status of each engine is listed below.";
 
+    /// <summary>
+    /// Empties the list when a new scan starts (a running AI analysis is canceled); the new results arrive with
+    /// <see cref="Load"/>. The previous scan stays in Scan History.
+    /// </summary>
+    public void Clear()
+    {
+        _analysisCts?.Cancel();
+        _report = null;
+        _all = [];
+        _analyses.Clear();
+        Summary = SeveritySummary.Empty;
+        EngineRuns.Clear();
+        IsScanInProgress = true;
+        OnPropertyChanged(nameof(HasEngineRuns));
+        Rebuild();
+    }
+
+    /// <summary>True from the start of a scan until its results are loaded or it ends without results.</summary>
+    public bool IsScanInProgress
+    {
+        get => _isScanInProgress;
+        set
+        {
+            if (!SetProperty(ref _isScanInProgress, value)) return;
+            OnPropertyChanged(nameof(EmptyTitle));
+            OnPropertyChanged(nameof(EmptyMessage));
+        }
+    }
+
     public void Load(ScanReport report)
     {
         ArgumentNullException.ThrowIfNull(report);
+        _isScanInProgress = false;
         _report = report;
         _all = report.Findings;
         _analyses.Clear();
@@ -1011,6 +1045,8 @@ public sealed class SettingsViewModel : PageViewModel
                     "without building the project. CodeQL is free for open-source code and research; private or commercial code needs a " +
                     "GitHub Advanced Security licence.",
         "devskim" => "Install with: dotnet tool install --global Microsoft.CST.DevSkim.CLI",
+        "retire-js" => "Finds vulnerable JavaScript libraries copied into the project (wwwroot/lib, Scripts …). Runs with Node.js; " +
+                       "the path above is node.exe. Install it from Setup or with install-deps.ps1 -RetireJs.",
         _ => null,
     };
 

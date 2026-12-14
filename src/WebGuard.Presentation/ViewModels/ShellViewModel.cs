@@ -85,8 +85,15 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
         ToggleThemeCommand = new RelayCommand(ToggleTheme);
 
         workspace.ScanCompleted += async (_, report) => await OnScanCompletedAsync(report, findings, history).ConfigureAwait(true);
+        workspace.ScanStarted += (_, _) =>
+        {
+            findings.Clear();
+            NavItems.First(n => n.Key == PageKey.Findings).Badge = 0;
+        };
         workspace.PropertyChanged += (_, e) =>
         {
+            // A canceled or failed scan loads nothing: leave the "Scanning…" state.
+            if (e.PropertyName == nameof(ScanWorkspaceViewModel.IsScanning) && !workspace.IsScanning) findings.IsScanInProgress = false;
             if (e.PropertyName is nameof(ScanWorkspaceViewModel.IsScanning) or nameof(ScanWorkspaceViewModel.StatusMessage))
                 OnPropertyChanged(nameof(EngineStateText));
         };
