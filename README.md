@@ -1,4 +1,4 @@
-# Azura — WebGuard Inspector v1.6.0
+# Azura — WebGuard Inspector v1.6.1
 
 **Homepage:** <https://agnanzakariya.github.io/WebGuardInspector/> · **Unduh:** [rilis terbaru](https://github.com/agnanzakariya/WebGuardInspector/releases/latest)
 
@@ -415,6 +415,8 @@ ClamAV (GPL-2.0), Semgrep, DevSkim (MIT), Retire.js (Apache-2.0), Trivy (Apache-
 dipasang terpisah sesuai lisensinya.
 
 ## Changelog
+
+**1.6.1** — Kartu *Last scan* di Overview tetap menampilkan tanggal scan terakhir yang selesai: tidak lagi kosong saat scan baru dimulai atau dibatalkan, dan saat aplikasi dibuka diambil dari Scan History. Keterangannya kini menyebut nama folder yang di-scan. 141 tests.
 
 **1.6.0** — Engine baru **Psalm (taint analysis)** (MIT) untuk PHP dan Laravel: mengikuti input pengguna lintas fungsi dan file sampai ke SQL, shell, path file, `unserialize`, HTML, redirect dan request keluar, dengan jejak aliran data di bukti temuan. Psalm hanya menerima salinan file `.php` proyek (tanpa `vendor`, Composer dan `psalm.xml` proyek), jadi kode proyek tidak pernah dijalankan; stub Laravel milik Azura menggantikan plugin Laravel yang mem-boot aplikasi. Dipasang dari Setup atau `install-deps.ps1 -Psalm` (memakai PHP 8.2+ yang sudah ada, termasuk Herd, XAMPP dan Laragon, atau memasang PHP 8.4 lewat winget); `psalm.phar` di-update dari *Settings → Components* dengan SHA-256 dicek. 140 tests.
 

@@ -44,6 +44,8 @@ public static class ScanStartTests
         Assert.Equal(2, workspace.Files.Count, "first scan: inventory");
         Assert.Equal(1, findings.Findings.Count, "first scan: finding");
         Assert.Equal(1, findingsNav.Badge, "badge");
+        var lastScan = workspace.LastScanText;
+        Assert.True(lastScan != "Never", "last scan recorded");
 
         gate.Hold();
         var second = workspace.StartScanAsync();
@@ -54,6 +56,7 @@ public static class ScanStartTests
         Assert.True(findings.HasNoFindings && findings.EngineRuns.Count == 0 && findings.Summary.Total == 0, "findings cleared");
         Assert.Equal("Scanning…", findings.EmptyTitle, "says a scan is running");
         Assert.Equal(0, findingsNav.Badge, "badge cleared");
+        Assert.Equal(lastScan, workspace.LastScanText, "last scan date kept while the new scan runs");
 
         gate.Release();
         await second;
@@ -69,6 +72,25 @@ public static class ScanStartTests
         await canceled;
         Assert.True(!findings.IsScanInProgress && findings.HasNoFindings, "a canceled scan leaves an empty list, not a stuck 'Scanning…'");
         Assert.Equal("No scan yet", findings.EmptyTitle, "empty state after cancel");
+        Assert.True(workspace.LastScanText != "Never", "last scan date kept after a canceled scan");
+    }
+
+    [Test]
+    public static async Task Last_scan_card_shows_the_latest_stored_scan_at_startup()
+    {
+        using var temp = new TempFolder();
+        temp.Write("a.php", "<?php ok();");
+        var history = new InMemoryScanHistoryStore();
+        var earlier = await new LocalFolderScanner([]).ScanAsync(temp.Path, new WebGuard.Core.Scanning.ScanOptions(), null, CancellationToken.None);
+        await history.AddAsync(earlier);
+        var workspace = new ScanWorkspaceViewModel(new LocalFolderScanner([]), new JsonReportExporter(), history, new SettingsService(new MemorySettingsStore()),
+            new FakeFolderPicker(temp.Path), new FakeSaveDialog(null), new FakeClipboard(), new FakeDialogs());
+        Assert.Equal("Never", workspace.LastScanText, "nothing before loading");
+
+        await workspace.LoadLastScanAsync();
+        Assert.Equal(WebGuard.Presentation.Formatting.DisplayFormat.DateTime(earlier.FinishedAtUtc), workspace.LastScanText, "date of the stored scan");
+        Assert.True(workspace.LastScanCaption.EndsWith(Path.GetFileName(temp.Path), StringComparison.Ordinal), "caption names the folder");
+        Assert.True(!workspace.HasReport, "only the card; the results stay empty");
     }
 
     /// <summary>Reports BAD in .php files; can be held inside ScanAsync to look at the UI state mid-scan.</summary>

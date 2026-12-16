@@ -255,7 +255,8 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
             Page<FixingViewModel>().RefreshAsync(),
             Page<SecondBrainViewModel>().RefreshAsync(),
             Page<IntelligenceViewModel>().RefreshAsync(),
-            Page<ScanHistoryViewModel>().RefreshAsync()).ConfigureAwait(true);
+            Page<ScanHistoryViewModel>().RefreshAsync(),
+            Workspace.LoadLastScanAsync()).ConfigureAwait(true);
         if (About is not null)
         {
             await About.RefreshComponentsAsync().ConfigureAwait(true);

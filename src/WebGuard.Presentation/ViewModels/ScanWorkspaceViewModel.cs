@@ -32,6 +32,8 @@ public sealed class ScanWorkspaceViewModel : ObservableObject, IDisposable
     private readonly List<FileItemViewModel> _allFiles = [];
     private CancellationTokenSource? _cts;
     private ScanReport? _report;
+    // Kept when a new scan clears the results, and read from Scan History at startup.
+    private ScanReport? _lastScan;
     private string _folderPath;
     private string _searchText = string.Empty;
     private string _statusFilter = "All";
@@ -184,8 +186,34 @@ public sealed class ScanWorkspaceViewModel : ObservableObject, IDisposable
         ? "SHA-256 computed per file"
         : $"{DisplayFormat.Count(_report.Statistics.SkippedCount)} skipped · {DisplayFormat.Count(_report.Statistics.ErrorCount)} errors";
     public int ErrorCount => _report?.Statistics.ErrorCount ?? 0;
-    public string LastScanText => _report is null ? "Never" : DisplayFormat.DateTime(_report.FinishedAtUtc);
-    public string LastScanCaption => _report is null ? "No scan in this session" : "Completed in " + DisplayFormat.Duration(_report.Duration);
+    public string LastScanText => _lastScan is null ? "Never" : DisplayFormat.DateTime(_lastScan.FinishedAtUtc);
+    public string LastScanCaption => _lastScan is null
+        ? "No scan yet"
+        : "Completed in " + DisplayFormat.Duration(_lastScan.Duration) + " · " + FolderName(_lastScan.RootFolder);
+
+    /// <summary>Shows the most recent stored scan on the Last scan card until a scan runs in this session.</summary>
+    public async Task LoadLastScanAsync()
+    {
+        IReadOnlyList<ScanReport> recent;
+        try
+        {
+            recent = await _history.GetRecentAsync(1).ConfigureAwait(true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            return;
+        }
+        if (_lastScan is not null || recent.Count == 0) return;
+        _lastScan = recent[0];
+        OnPropertyChanged(nameof(LastScanText));
+        OnPropertyChanged(nameof(LastScanCaption));
+    }
+
+    private static string FolderName(string folder)
+    {
+        var name = System.IO.Path.GetFileName(folder.TrimEnd('\\', '/'));
+        return name.Length > 0 ? name : folder;
+    }
 
     private void Browse()
     {
@@ -342,7 +370,7 @@ public sealed class ScanWorkspaceViewModel : ObservableObject, IDisposable
         {
             nameof(Report), nameof(HasReport), nameof(HasNoReport), nameof(TotalFilesText), nameof(TotalSizeText),
             nameof(HashedFilesText), nameof(HashedPercentText), nameof(HashedCaption), nameof(ErrorCount),
-            nameof(LastScanText), nameof(LastScanCaption), nameof(InventoryCaption),
+            nameof(InventoryCaption),
         })
         {
             OnPropertyChanged(name);
@@ -354,6 +382,7 @@ public sealed class ScanWorkspaceViewModel : ObservableObject, IDisposable
     internal void LoadReport(ScanReport report, ScanReport? previous)
     {
         _report = report;
+        _lastScan = report;
         _allFiles.Clear();
         _allFiles.AddRange(report.Files.Select(f => new FileItemViewModel(f, report.RootFolder)));
         ProgressPercent = 100;
